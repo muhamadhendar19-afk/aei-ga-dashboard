@@ -86,7 +86,11 @@ pengguna cukup mengakses Web App. Hanya pemilik script/administrator yang perlu 
    - File **HTML** (`+` → HTML): `Index`, `Login`, `Dashboard`, `Styles`, `Scripts`, `ScriptsViews`, `Logo`.
    Salin isi masing-masing file. (`Logo.html` berukuran ±78 KB karena berisi logo.)
 
-**Opsi 2 – lewat clasp (disarankan untuk developer):**
+**Opsi 2 – lewat clasp (disarankan):**
+1. Buat project kosong dulu (spreadsheet → **Extensions → Apps Script**, atau <https://script.google.com> → **New project**),
+   lalu salin **Script ID** dari **Project Settings**.
+2. Aktifkan Apps Script API di <https://script.google.com/home/usersettings>.
+3. Di folder repo ini:
 ```bash
 npm install -g @google/clasp
 ```
@@ -94,12 +98,13 @@ npm install -g @google/clasp
 clasp login
 ```
 ```bash
-clasp create --type standalone --title "Dashboard General Affairs AEI" --rootDir src
+node -e "require('fs').writeFileSync('.clasp.json', JSON.stringify({scriptId: process.argv[1], rootDir: 'src'}))" SCRIPT_ID_ANDA
 ```
 ```bash
 clasp push
 ```
-(atau salin `.clasp.json.example` menjadi `.clasp.json` dan isi `scriptId` project yang sudah ada)
+Jawab **Yes** bila ditanya menimpa manifest. Jangan memakai `clasp create`: perintah itu dapat menimpa
+`src/appsscript.json` dengan manifest bawaan (tanpa zona waktu, scope, dan pengaturan Web App).
 
 ### C. Inisialisasi database (sekali saja)
 1. Di editor Apps Script, pilih fungsi **`setupDatabase`** → **Run**.
