@@ -1,0 +1,565 @@
+<script>
+/* =====================================================================
+ * DASHBOARD GENERAL AFFAIRS - AMANI EMAS INDONESIA
+ * Scripts.html : inti frontend (API, sesi, layout, navigasi, notifikasi, util UI, ekspor).
+ * Catatan keamanan: browser hanya memanggil fungsi server `api()`. Seluruh hak akses
+ * diperiksa ulang di server; pengecekan di sini hanya untuk menyembunyikan tombol.
+ * ===================================================================== */
+(function () {
+'use strict';
+
+/* ---------------- Ikon (garis, konsisten) ---------------- */
+var ICONS = {
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+  tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  cart: '<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>',
+  wallet: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  approve: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  receipt: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  truck: '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
+  chart: '<line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/>',
+  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+  archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  menu: '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>',
+  eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>',
+  alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  pin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  file: '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>',
+  send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  trend: '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
+  activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+  pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.24 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.24 8.91 8.26 12 2"/>',
+  repeat: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+  restore: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>'
+};
+function icon(name, cls) { return '<svg class="icon ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || ICONS.file) + '</svg>'; }
+
+/* ---------------- Util ---------------- */
+function $(sel, root) { return (root || document).querySelector(sel); }
+function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+function esc(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+}
+function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+function rupiah(v) { if (v === '' || v === null || v === undefined) return '-'; return 'Rp ' + num(v).toLocaleString('id-ID', { maximumFractionDigits: 0 }); }
+function shortRp(v) {
+  v = num(v); var a = Math.abs(v);
+  if (a >= 1e12) return 'Rp ' + (v / 1e12).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + ' T';
+  if (a >= 1e9) return 'Rp ' + (v / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + ' M';
+  if (a >= 1e6) return 'Rp ' + (v / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt';
+  return rupiah(v);
+}
+function fmtNum(v) { return num(v).toLocaleString('id-ID'); }
+var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+var MONTHS_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function fmtDate(v) {
+  if (!v) return '-';
+  var s = String(v);
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/);
+  if (!m) return s;
+  return Number(m[3]) + ' ' + MONTHS[Number(m[2]) - 1] + ' ' + m[1] + (m[4] ? ', ' + m[4] : '');
+}
+function todayStr() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function initials(name) { return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0].toUpperCase(); }).join(''); }
+function debounce(fn, ms) { var t; return function () { var a = arguments, s = this; clearTimeout(t); t = setTimeout(function () { fn.apply(s, a); }, ms); }; }
+
+var STATUS_TONE = {
+  'Open': 'info', 'Submitted': 'info', 'Under Review': 'info', 'Draft': 'neutral',
+  'Waiting Approval': 'warning', 'Waiting Finance': 'warning', 'Waiting HR': 'warning', 'Waiting COO': 'warning', 'Pending': 'warning', 'Revision Required': 'warning',
+  'In Progress': 'gold', 'Ordered': 'gold', 'Received': 'gold',
+  'Approved': 'success', 'Completed': 'success', 'Aktif': 'success', 'Active': 'success', 'Lunas': 'success', 'Baik': 'success', 'Ya': 'success', 'Digunakan': 'info',
+  'Rejected': 'danger', 'Cancelled': 'neutral', 'Rusak': 'danger', 'Hilang': 'danger', 'Dihapuskan': 'neutral', 'Locked': 'danger', 'Inactive': 'neutral',
+  'Tidak Aktif': 'neutral', 'Blacklist': 'danger', 'Dalam perbaikan': 'warning', 'Belum Dibayar': 'danger', 'Dibayar Sebagian': 'warning', 'Tidak': 'neutral',
+  'Critical': 'danger', 'High': 'warning', 'Medium': 'info', 'Low': 'neutral',
+  'Rusak Ringan': 'warning', 'Rusak Berat': 'danger', 'Cukup': 'info', 'SUCCESS': 'success', 'FAILED': 'danger'
+};
+function badge(v) { if (!v) return '<span class="muted">-</span>'; return '<span class="badge b-' + (STATUS_TONE[v] || 'neutral') + '">' + esc(v) + '</span>'; }
+
+/* ---------------- Toast, loading, modal ---------------- */
+function toast(msg, type) {
+  var el = document.createElement('div');
+  el.className = 'toast ' + (type || '');
+  el.innerHTML = icon(type === 'error' ? 'alert' : type === 'success' ? 'check' : 'bell') + '<div>' + esc(msg) + '</div>';
+  $('#toast-root').appendChild(el);
+  setTimeout(function () { el.remove(); }, type === 'error' ? 8000 : 4000);
+}
+var loadingCount = 0;
+function loading(on) { loadingCount += on ? 1 : -1; if (loadingCount < 0) loadingCount = 0; $('#loading').classList.toggle('hidden', loadingCount === 0); }
+
+/** Membuka modal. opts: {title, subtitle, body, size, footer:[{label, cls, onClick, icon}], onOpen} */
+function modal(opts) {
+  var ov = document.createElement('div');
+  ov.className = 'modal-overlay';
+  ov.innerHTML = '<div class="modal ' + (opts.size || '') + '" role="dialog" aria-modal="true">' +
+    '<div class="modal-head"><div><h3>' + esc(opts.title) + '</h3>' + (opts.subtitle ? '<div class="mid">' + esc(opts.subtitle) + '</div>' : '') + '</div>' +
+    '<button class="btn btn-ghost btn-sm" data-close aria-label="Tutup">' + icon('x') + '</button></div>' +
+    '<div class="modal-body"></div>' + (opts.footer && opts.footer.length ? '<div class="modal-foot"></div>' : '') + '</div>';
+  var body = $('.modal-body', ov);
+  if (typeof opts.body === 'string') body.innerHTML = opts.body; else if (opts.body) body.appendChild(opts.body);
+  var api = { el: ov, body: body, close: function () { ov.remove(); document.removeEventListener('keydown', onKey); } };
+  (opts.footer || []).forEach(function (b) {
+    var btn = document.createElement('button');
+    btn.className = 'btn ' + (b.cls || 'btn-outline');
+    btn.innerHTML = (b.icon ? icon(b.icon) : '') + esc(b.label);
+    btn.addEventListener('click', function () { if (b.onClick) b.onClick(api, btn); else api.close(); });
+    $('.modal-foot', ov).appendChild(btn);
+  });
+  function onKey(e) { if (e.key === 'Escape') api.close(); }
+  document.addEventListener('keydown', onKey);
+  $('[data-close]', ov).addEventListener('click', api.close);
+  ov.addEventListener('mousedown', function (e) { if (e.target === ov && !opts.persistent) api.close(); });
+  $('#modal-root').appendChild(ov);
+  if (opts.onOpen) opts.onOpen(api);
+  return api;
+}
+function confirmBox(title, message, opts) {
+  opts = opts || {};
+  return new Promise(function (resolve) {
+    var bodyHtml = '<p style="margin-top:0;line-height:1.55">' + esc(message) + '</p>' +
+      (opts.input ? '<div class="field"><label>' + esc(opts.input) + (opts.required ? ' <span class="req">*</span>' : '') + '</label><textarea class="input" data-confirm-input maxlength="1000"></textarea></div>' : '');
+    var m = modal({
+      title: title, size: 'sm', body: bodyHtml,
+      footer: [
+        { label: 'Batal', onClick: function (a) { a.close(); resolve(null); } },
+        { label: opts.okLabel || 'Ya, lanjutkan', cls: opts.danger ? 'btn-danger' : 'btn-primary', onClick: function (a) {
+          var val = opts.input ? $('[data-confirm-input]', a.el).value.trim() : true;
+          if (opts.input && opts.required && !val) { toast(opts.input + ' wajib diisi.', 'error'); return; }
+          a.close(); resolve(val === '' ? ' ' : val);
+        } }
+      ]
+    });
+    $('[data-close]', m.el).addEventListener('click', function () { resolve(null); });
+  });
+}
+
+/* ---------------- API ---------------- */
+var S = { token: null, boot: null, perms: {}, user: null, page: null, notifTimer: null, idleTimer: null, lastActivity: Date.now() };
+try { S.token = sessionStorage.getItem('aei_ga_token'); } catch (e) { S.token = null; }
+
+function api(action, payload, opts) {
+  opts = opts || {};
+  if (!opts.silent) loading(true);
+  return new Promise(function (resolve, reject) {
+    var done = function () { if (!opts.silent) loading(false); };
+    google.script.run
+      .withSuccessHandler(function (res) {
+        done();
+        if (!res) { toast('Tidak ada respons dari server.', 'error'); return reject(new Error('empty')); }
+        if (res.ok) return resolve(res.data);
+        if (res.code === 'AUTH_REQUIRED') { endSession(res.error); return reject(res); }
+        if (res.code === 'MUST_CHANGE_PASSWORD') { showScreen('change-password'); return reject(res); }
+        if (!opts.quiet) toast(res.error, 'error');
+        reject(res);
+      })
+      .withFailureHandler(function (err) {
+        done();
+        var msg = 'Gagal terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.';
+        if (err && /size|payload|Ukuran/i.test(String(err.message))) msg = 'Ukuran data/lampiran terlalu besar untuk dikirim.';
+        if (!opts.quiet) toast(msg, 'error');
+        reject({ error: msg, code: 'NETWORK' });
+      })
+      .api({ token: S.token, action: action, payload: payload || {} });
+  });
+}
+
+/* ---------------- Logo ---------------- */
+function applyLogo() {
+  $all('img[data-logo]').forEach(function (img) { if (window.AEI_LOGO) img.src = window.AEI_LOGO; });
+}
+
+/* ---------------- Screens & auth ---------------- */
+function showScreen(name) {
+  $('#screen-login').classList.toggle('hidden', name !== 'login');
+  $('#screen-change-password').classList.toggle('hidden', name !== 'change-password');
+  $('#screen-app').classList.toggle('hidden', name !== 'app');
+}
+
+function setupPwToggles(root) {
+  $all('[data-pw-toggle]', root).forEach(function (btn) {
+    if (btn._bound) return;
+    btn._bound = true;
+    btn.innerHTML = icon('eye');
+    btn.addEventListener('click', function () {
+      var inp = document.getElementById(btn.getAttribute('data-pw-toggle'));
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.innerHTML = icon(show ? 'eyeOff' : 'eye');
+      btn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+    });
+  });
+}
+
+function showErr(id, msg) { var el = $(id); el.innerHTML = icon('alert') + '<div>' + esc(msg) + '</div>'; el.classList.remove('hidden'); }
+
+function onLogin(e) {
+  e.preventDefault();
+  $('#login-error').classList.add('hidden');
+  var u = $('#login-username').value.trim(), p = $('#login-password').value;
+  if (!u || !p) return showErr('#login-error', 'Username dan password wajib diisi.');
+  var btn = $('#login-submit');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner sm"></span> Memproses...';
+  api('auth.login', { username: u, password: p }, { quiet: true }).then(function (d) {
+    S.token = d.token;
+    try { sessionStorage.setItem('aei_ga_token', d.token); } catch (x) {}
+    $('#login-password').value = '';
+    if (d.mustChangePassword) { showScreen('change-password'); $('#fp-old').focus(); }
+    else startApp();
+  }).catch(function (err) {
+    showErr('#login-error', err && err.error ? err.error : 'Login gagal.');
+  }).then(function () { btn.disabled = false; btn.textContent = 'Login'; });
+}
+
+function onForcePw(e) {
+  e.preventDefault();
+  $('#force-pw-error').classList.add('hidden');
+  var o = $('#fp-old').value, n = $('#fp-new').value, c = $('#fp-confirm').value;
+  if (n !== c) return showErr('#force-pw-error', 'Konfirmasi password baru tidak sama.');
+  api('auth.changePassword', { oldPassword: o, newPassword: n, confirmPassword: c }, { quiet: true }).then(function () {
+    ['#fp-old', '#fp-new', '#fp-confirm'].forEach(function (s) { $(s).value = ''; });
+    toast('Password berhasil diganti.', 'success');
+    startApp();
+  }).catch(function (err) { showErr('#force-pw-error', err.error || 'Gagal mengganti password.'); });
+}
+
+function logout() {
+  var t = S.token;
+  var finish = function () { endSession(); };
+  if (!t) return finish();
+  api('auth.logout', {}, { quiet: true }).then(finish, finish);
+}
+
+function endSession(msg) {
+  S.token = null; S.boot = null;
+  try { sessionStorage.removeItem('aei_ga_token'); } catch (e) {}
+  clearInterval(S.notifTimer); clearInterval(S.idleTimer);
+  $('#modal-root').innerHTML = '';
+  if (window.AEI_destroyCharts) window.AEI_destroyCharts();
+  showScreen('login');
+  if (msg) showErr('#login-error', msg);
+}
+
+function startApp() {
+  api('app.bootstrap').then(function (b) {
+    S.boot = b; S.perms = b.permissions; S.user = b.user;
+    showScreen('app');
+    renderShell();
+    navigate(S.page || 'dashboard');
+    refreshNotifications();
+    clearInterval(S.notifTimer);
+    S.notifTimer = setInterval(function () { refreshNotifications(); }, 60000);
+    startIdleWatch(b.sessionTimeoutMinutes || 30);
+  }).catch(function () {});
+}
+
+/* Session timeout di browser (server juga menerapkan timeout yang sama). */
+function startIdleWatch(minutes) {
+  S.lastActivity = Date.now();
+  clearInterval(S.idleTimer);
+  S.idleTimer = setInterval(function () {
+    if (S.token && Date.now() - S.lastActivity > minutes * 60000) {
+      api('auth.logout', {}, { quiet: true, silent: true }).catch(function () {});
+      endSession('Sesi berakhir karena tidak ada aktivitas selama ' + minutes + ' menit. Silakan login kembali.');
+    }
+  }, 30000);
+}
+['click', 'keydown', 'mousemove', 'touchstart', 'scroll'].forEach(function (ev) {
+  document.addEventListener(ev, function () { S.lastActivity = Date.now(); }, { passive: true });
+});
+
+/* ---------------- Permissions (tampilan saja) ---------------- */
+function can(perm) { return !!(S.perms && S.perms[perm]); }
+
+/* ---------------- Shell ---------------- */
+var NAV = [
+  { group: 'Utama' },
+  { page: 'dashboard', label: 'Dashboard Overview', icon: 'home', perm: 'dashboard.view' },
+  { group: 'Operasional GA' },
+  { page: 'module:REQUEST', label: 'Permintaan GA', icon: 'inbox', perm: 'request.view' },
+  { page: 'module:ASSET', label: 'Asset Management', icon: 'box', perm: 'asset.view' },
+  { page: 'module:MAINTENANCE', label: 'Maintenance', icon: 'tool', perm: 'maintenance.view' },
+  { page: 'module:PROCUREMENT', label: 'Procurement', icon: 'cart', perm: 'procurement.view' },
+  { group: 'Anggaran & Biaya' },
+  { page: 'module:BUDGET', label: 'Budget Management', icon: 'wallet', perm: 'budget.view' },
+  { page: 'approvals', label: 'Persetujuan', icon: 'approve', perm: '*approve', badge: 'approvals' },
+  { page: 'module:EXPENSE', label: 'Expense Tracking', icon: 'receipt', perm: 'expense.view' },
+  { group: 'Mitra' },
+  { page: 'module:VENDOR', label: 'Vendor Management', icon: 'truck', perm: 'vendor.view' },
+  { group: 'Laporan' },
+  { page: 'reports', label: 'Monitoring & Reporting', icon: 'chart', perm: 'report.view' },
+  { group: 'Sistem' },
+  { page: 'master', label: 'Master Data', icon: 'database', perm: 'master.view' },
+  { page: 'users', label: 'User & Account', icon: 'users', perm: 'users.view' },
+  { page: 'audit', label: 'Audit & System Log', icon: 'shield', perm: 'audit.view' }
+];
+function navAllowed(item) {
+  if (item.perm === '*approve') return can('budget.approve') || can('procurement.approve') || can('maintenance.approve') || can('approval.finance');
+  return can(item.perm);
+}
+
+function renderShell() {
+  var html = '', pendingGroup = null;
+  NAV.forEach(function (item) {
+    if (item.group) { pendingGroup = item.group; return; }
+    if (!navAllowed(item)) return;
+    if (pendingGroup) { html += '<div class="nav-group">' + esc(pendingGroup) + '</div>'; pendingGroup = null; }
+    html += '<button class="nav-item" data-page="' + item.page + '">' + icon(item.icon) + '<span>' + esc(item.label) + '</span>' +
+      (item.badge ? '<span class="badge-count hidden" data-badge="' + item.badge + '"></span>' : '') + '</button>';
+  });
+  $('#nav').innerHTML = html;
+  $all('.nav-item', $('#nav')).forEach(function (b) { b.addEventListener('click', function () { navigate(b.getAttribute('data-page')); closeSidebar(); }); });
+  $('#user-name').textContent = S.user.FULL_NAME || S.user.USERNAME;
+  $('#user-role').textContent = S.user.ROLE;
+  $('#user-avatar').textContent = initials(S.user.FULL_NAME || S.user.USERNAME);
+  $('#menu-btn').innerHTML = icon('menu');
+  $('#notif-btn').innerHTML = icon('bell') + '<span class="dot hidden" id="notif-count"></span>';
+  var dd = $('#user-dd');
+  $('[data-action=profile]', dd).innerHTML = icon('user') + 'Profil Saya';
+  $('[data-action=change-password]', dd).innerHTML = icon('key') + 'Ganti Password';
+  $('[data-action=logout]', dd).innerHTML = icon('logout') + 'Logout';
+}
+
+function openSidebar() { $('#sidebar').classList.add('open'); $('#sidebar-backdrop').classList.remove('hidden'); }
+function closeSidebar() { $('#sidebar').classList.remove('open'); $('#sidebar-backdrop').classList.add('hidden'); }
+
+/* ---------------- Router ---------------- */
+var VIEWS = {};
+function navigate(page, params) {
+  if (window.AEI_destroyCharts) window.AEI_destroyCharts();
+  S.page = page;
+  $all('.nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-page') === page); });
+  var content = $('#content');
+  content.innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+  var name = page.split(':')[0], arg = page.split(':')[1];
+  var view = VIEWS[name];
+  if (!view) { content.innerHTML = '<div class="card empty">Halaman tidak ditemukan.</div>'; return; }
+  try { view(content, arg, params || {}); }
+  catch (e) { console.error(e); content.innerHTML = '<div class="card"><div class="empty">' + icon('alert') + '<div>Terjadi kesalahan saat menampilkan halaman.</div></div></div>'; }
+  window.scrollTo(0, 0);
+}
+function setTitle(t) { $('#page-title').textContent = t; document.title = t + ' - Dashboard General Affairs AEI'; }
+
+/* ---------------- Notifikasi ---------------- */
+var NOTIF_ICON = { APPROVAL_WAITING: 'approve', APPROVAL_APPROVED: 'check', APPROVAL_REJECTED: 'x', APPROVAL_REVISION: 'edit', NEW_MAINTENANCE: 'tool', MAINTENANCE_OVERDUE: 'clock', MAINTENANCE_DONE: 'check', PROCUREMENT_DONE: 'cart', BUDGET_WARNING: 'alert', BUDGET_OVER: 'alert', ACCOUNT_DEACTIVATED: 'user', ACCOUNT_LOCKED: 'shield', NEW_REQUEST: 'inbox', APPROVAL_SUBMITTED: 'send' };
+function refreshNotifications() {
+  if (!S.token) return;
+  api('notif.list', { limit: 30 }, { silent: true, quiet: true }).then(function (d) {
+    S.notifs = d;
+    var c = $('#notif-count');
+    if (c) { c.textContent = d.unread > 99 ? '99+' : d.unread; c.classList.toggle('hidden', !d.unread); }
+    if (!$('#notif-dd').classList.contains('hidden')) renderNotifPanel();
+  }).catch(function () {});
+  if (navAllowed({ perm: '*approve' })) {
+    api('approval.pending', {}, { silent: true, quiet: true }).then(function (list) {
+      var n = list.filter(function (x) { return !x.ownSubmission; }).length;
+      $all('[data-badge=approvals]').forEach(function (b) { b.textContent = n; b.classList.toggle('hidden', !n); });
+    }).catch(function () {});
+  }
+}
+function renderNotifPanel() {
+  var d = S.notifs || { items: [], unread: 0 };
+  var el = $('#notif-dd');
+  el.innerHTML = '<div class="notif-head"><b>Notifikasi</b>' + (d.unread ? '<button class="btn btn-ghost btn-sm" id="notif-readall">Tandai semua dibaca</button>' : '') + '</div>' +
+    '<div class="notif-list">' + (d.items.length ? d.items.map(function (n) {
+      return '<div class="notif-item ' + (n.READ ? '' : 'unread') + '" data-id="' + esc(n.NOTIF_ID) + '" data-module="' + esc(n.MODULE) + '" data-ref="' + esc(n.REF_ID) + '">' +
+        icon(NOTIF_ICON[n.TYPE] || 'bell') + '<div><div class="n-title">' + esc(n.TITLE) + '</div><div class="n-msg">' + esc(n.MESSAGE) + '</div><div class="n-time">' + fmtDate(n.CREATED_AT) + '</div></div></div>';
+    }).join('') : '<div class="empty">Belum ada notifikasi.</div>') + '</div>';
+  var ra = $('#notif-readall');
+  if (ra) ra.addEventListener('click', function (e) { e.stopPropagation(); api('notif.readAll', {}, { silent: true }).then(refreshNotifications); });
+  $all('.notif-item', el).forEach(function (it) {
+    it.addEventListener('click', function () {
+      api('notif.read', { id: it.getAttribute('data-id') }, { silent: true, quiet: true }).then(refreshNotifications).catch(function () {});
+      el.classList.add('hidden');
+      var mod = it.getAttribute('data-module'), ref = it.getAttribute('data-ref');
+      if (mod && S.boot.modules[mod] && ref) window.AEI.openDetail(mod, ref);
+      else if (mod === 'users' && can('users.view')) navigate('users');
+    });
+  });
+}
+
+/* ---------------- File helpers ---------------- */
+var MAX_MB = 5;
+function readFiles(input) {
+  var files = Array.prototype.slice.call(input.files || []);
+  return Promise.all(files.map(function (f) {
+    return new Promise(function (resolve, reject) {
+      if (f.size > MAX_MB * 1024 * 1024) return reject({ error: 'Ukuran file "' + f.name + '" melebihi ' + MAX_MB + ' MB.' });
+      var r = new FileReader();
+      r.onload = function () { resolve({ name: f.name, mimeType: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] || '' }); };
+      r.onerror = function () { reject({ error: 'Gagal membaca file ' + f.name }); };
+      r.readAsDataURL(f);
+    });
+  }));
+}
+function collectFiles(root) {
+  var inputs = $all('input[type=file][data-field]', root);
+  var out = {};
+  return Promise.all(inputs.map(function (inp) {
+    return readFiles(inp).then(function (list) { if (list.length) out[inp.getAttribute('data-field')] = list; });
+  })).then(function () { return out; });
+}
+function downloadDoc(docId) {
+  api('doc.get', { docId: docId }).then(function (d) {
+    var bin = atob(d.data), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var blob = new Blob([bytes], { type: d.mimeType });
+    var url = URL.createObjectURL(blob);
+    if (/^image\//.test(d.mimeType) || d.mimeType === 'application/pdf') {
+      var w = window.open(url, '_blank');
+      if (!w) saveBlob(blob, d.name);
+    } else saveBlob(blob, d.name);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }).catch(function () {});
+}
+function saveBlob(blob, name) {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------------- Ekspor Excel & PDF (kop dengan logo resmi) ---------------- */
+var _logoPng = null;
+function logoPng() {
+  if (_logoPng) return Promise.resolve(_logoPng);
+  return new Promise(function (resolve) {
+    if (!window.AEI_LOGO) return resolve(null);
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      _logoPng = { data: c.toDataURL('image/png'), w: img.naturalWidth, h: img.naturalHeight };
+      resolve(_logoPng);
+    };
+    img.onerror = function () { resolve(null); };
+    img.src = window.AEI_LOGO;
+  });
+}
+function cellText(col, v) {
+  if (col.type === 'currency') return v === '' || v === null || v === undefined ? '' : num(v);
+  if (col.type === 'number') return v === '' || v === null || v === undefined ? '' : num(v);
+  if (col.type === 'date') return v ? fmtDate(v) : '';
+  return v === null || v === undefined ? '' : String(v);
+}
+function fileStamp() { var d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0'); }
+
+/** report: {title, period, scope, columns:[{key,label,type}], rows, totals, generatedAt, generatedBy} */
+function exportExcel(report) {
+  if (!window.XLSX) return toast('Library Excel belum termuat. Periksa koneksi internet.', 'error');
+  var head = [['DASHBOARD GENERAL AFFAIRS - AMANI EMAS INDONESIA'], [report.title], ['Periode: ' + (report.period || '-') + '   |   Cakupan: ' + (report.scope || '-')],
+    ['Dibuat: ' + (report.generatedAt || '') + ' oleh ' + (report.generatedBy || '')], []];
+  var cols = report.columns;
+  var aoa = head.concat([cols.map(function (c) { return c.label; })]);
+  report.rows.forEach(function (r) { aoa.push(cols.map(function (c) { return cellText(c, r[c.key]); })); });
+  if (report.totals && Object.keys(report.totals).length) aoa.push(cols.map(function (c, i) { return i === 0 ? 'TOTAL' : (report.totals[c.key] !== undefined ? report.totals[c.key] : ''); }));
+  var ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = cols.map(function (c) { return { wch: Math.max(12, Math.min(40, c.label.length + 6)) }; });
+  ws['!merges'] = [0, 1, 2, 3].map(function (r) { return { s: { r: r, c: 0 }, e: { r: r, c: Math.max(cols.length - 1, 0) } }; });
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Laporan');
+  XLSX.writeFile(wb, report.title.replace(/[^\w]+/g, '_') + '_' + fileStamp() + '.xlsx');
+}
+
+function exportPdf(report) {
+  if (!window.jspdf || !window.jspdf.jsPDF) return toast('Library PDF belum termuat. Periksa koneksi internet.', 'error');
+  logoPng().then(function (logo) {
+    var doc = new window.jspdf.jsPDF({ orientation: report.columns.length > 6 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+    var pw = doc.internal.pageSize.getWidth();
+    // Kop laporan: latar navy (sama dengan latar logo) + logo resmi utuh
+    doc.setFillColor(0, 24, 63);
+    doc.rect(0, 0, pw, 32, 'F');
+    if (logo) { var lh = 30, lw = lh * logo.w / logo.h; doc.addImage(logo.data, 'PNG', 8, 1, lw, lh); }
+    doc.setTextColor(227, 198, 111); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+    doc.text('DASHBOARD GENERAL AFFAIRS', pw - 10, 13, { align: 'right' });
+    doc.setFontSize(10); doc.setTextColor(255, 255, 255);
+    doc.text('AMANI EMAS INDONESIA', pw - 10, 19, { align: 'right' });
+    doc.setFillColor(201, 162, 39); doc.rect(0, 32, pw, 1.2, 'F');
+    doc.setTextColor(0, 24, 63); doc.setFontSize(14);
+    doc.text(report.title, 10, 43);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(80, 90, 110);
+    doc.text('Periode: ' + (report.period || '-') + '    Cakupan: ' + (report.scope || '-'), 10, 49);
+    doc.text('Dibuat: ' + (report.generatedAt || '') + ' oleh ' + (report.generatedBy || ''), 10, 54);
+    var cols = report.columns;
+    var body = report.rows.map(function (r) {
+      return cols.map(function (c) { var v = cellText(c, r[c.key]); return c.type === 'currency' && v !== '' ? rupiah(v) : (c.type === 'number' && v !== '' ? fmtNum(v) : v); });
+    });
+    var foot = report.totals && Object.keys(report.totals).length ? [cols.map(function (c, i) {
+      if (i === 0) return 'TOTAL';
+      var t = report.totals[c.key];
+      return t === undefined ? '' : (c.type === 'currency' ? rupiah(t) : fmtNum(t));
+    })] : undefined;
+    doc.autoTable({
+      head: [cols.map(function (c) { return c.label; })], body: body, foot: foot, startY: 59, theme: 'grid',
+      styles: { fontSize: 7.5, cellPadding: 1.8, overflow: 'linebreak' },
+      headStyles: { fillColor: [0, 24, 63], textColor: [227, 198, 111], fontStyle: 'bold' },
+      footStyles: { fillColor: [247, 239, 214], textColor: [0, 24, 63], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [246, 248, 251] },
+      columnStyles: cols.reduce(function (o, c, i) { if (c.type === 'currency' || c.type === 'number') o[i] = { halign: 'right' }; return o; }, {}),
+      didDrawPage: function () {
+        var ph = doc.internal.pageSize.getHeight();
+        doc.setFontSize(8); doc.setTextColor(120, 128, 145);
+        doc.text('General Affairs - Amani Emas Indonesia | Dokumen internal', 10, ph - 6);
+        doc.text('Hal. ' + doc.internal.getNumberOfPages(), pw - 10, ph - 6, { align: 'right' });
+      }
+    });
+    doc.save(report.title.replace(/[^\w]+/g, '_') + '_' + fileStamp() + '.pdf');
+  });
+}
+
+/* ---------------- Init ---------------- */
+function init() {
+  applyLogo();
+  $all('[data-year]').forEach(function (e) { e.textContent = new Date().getFullYear(); });
+  setupPwToggles(document);
+  $('#login-form').addEventListener('submit', onLogin);
+  $('#force-pw-form').addEventListener('submit', onForcePw);
+  document.addEventListener('click', function (e) {
+    var act = e.target.closest('[data-action]');
+    if (act) {
+      var a = act.getAttribute('data-action');
+      if (a === 'logout') { e.preventDefault(); confirmBox('Logout', 'Keluar dari Dashboard General Affairs?', { okLabel: 'Logout' }).then(function (ok) { if (ok) logout(); }); }
+      if (a === 'profile') window.AEI.openProfile();
+      if (a === 'change-password') window.AEI.openChangePassword();
+      $('#user-dd').classList.add('hidden');
+    }
+    if (!e.target.closest('#notif-btn') && !e.target.closest('#notif-dd')) $('#notif-dd').classList.add('hidden');
+    if (!e.target.closest('#user-btn') && !e.target.closest('#user-dd')) $('#user-dd').classList.add('hidden');
+  });
+  $('#notif-btn').addEventListener('click', function () { var dd = $('#notif-dd'); dd.classList.toggle('hidden'); if (!dd.classList.contains('hidden')) { renderNotifPanel(); refreshNotifications(); } });
+  $('#user-btn').addEventListener('click', function () { $('#user-dd').classList.toggle('hidden'); });
+  $('#menu-btn').addEventListener('click', openSidebar);
+  $('#sidebar-backdrop').addEventListener('click', closeSidebar);
+  window.addEventListener('error', function (ev) { console.error(ev.error || ev.message); });
+  window.addEventListener('unhandledrejection', function (ev) { if (ev.reason && ev.reason.code) ev.preventDefault(); });
+  if (S.token) startApp(); else showScreen('login');
+}
+
+window.AEI = {
+  icon: icon, esc: esc, num: num, rupiah: rupiah, shortRp: shortRp, fmtNum: fmtNum, fmtDate: fmtDate, todayStr: todayStr, badge: badge,
+  MONTHS: MONTHS, MONTHS_FULL: MONTHS_FULL, $: $, $all: $all, debounce: debounce,
+  toast: toast, modal: modal, confirmBox: confirmBox, api: api, can: can, S: S, VIEWS: VIEWS, navigate: navigate, setTitle: setTitle,
+  collectFiles: collectFiles, downloadDoc: downloadDoc, exportExcel: exportExcel, exportPdf: exportPdf, setupPwToggles: setupPwToggles,
+  refreshNotifications: refreshNotifications, initials: initials
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>

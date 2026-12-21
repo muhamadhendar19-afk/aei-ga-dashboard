@@ -1,0 +1,57 @@
+<!-- Halaman Login & Ganti Password Wajib -->
+<section id="screen-login" class="auth-screen">
+  <div class="auth-brand">
+    <img class="logo-full" data-logo alt="Logo General Affairs Amani Emas Indonesia">
+    <h1>DASHBOARD GENERAL AFFAIRS</h1>
+    <h2>AMANI EMAS INDONESIA</h2>
+  </div>
+  <form id="login-form" class="auth-card" autocomplete="on" novalidate>
+    <h3>Selamat Datang</h3>
+    <p class="sub">Masuk ke akun General Affairs AEI Anda untuk melanjutkan.</p>
+    <div id="login-error" class="alert error hidden" role="alert"></div>
+    <div class="field">
+      <label for="login-username">Username</label>
+      <input id="login-username" class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60" required>
+    </div>
+    <div class="field">
+      <label for="login-password">Password</label>
+      <div class="pw-wrap">
+        <input id="login-password" class="input" type="password" name="password" autocomplete="current-password" maxlength="128" required>
+        <button type="button" class="pw-toggle" data-pw-toggle="login-password" aria-label="Tampilkan password"></button>
+      </div>
+    </div>
+    <button id="login-submit" type="submit" class="btn btn-primary btn-block btn-lg">Login</button>
+  </form>
+  <div class="auth-footer">&copy; <span data-year></span> General Affairs &middot; Amani Emas Indonesia</div>
+</section>
+
+<section id="screen-change-password" class="auth-screen hidden">
+  <div class="auth-brand">
+    <img class="logo-full" data-logo alt="Logo General Affairs Amani Emas Indonesia">
+    <h1>DASHBOARD GENERAL AFFAIRS</h1>
+    <h2>AMANI EMAS INDONESIA</h2>
+  </div>
+  <form id="force-pw-form" class="auth-card" novalidate>
+    <h3>Ganti Password</h3>
+    <p class="sub">Demi keamanan, Anda wajib mengganti password sementara sebelum menggunakan dashboard.</p>
+    <div id="force-pw-error" class="alert error hidden" role="alert"></div>
+    <div class="field">
+      <label for="fp-old">Password Saat Ini / Sementara</label>
+      <div class="pw-wrap"><input id="fp-old" class="input" type="password" autocomplete="current-password" maxlength="128" required>
+        <button type="button" class="pw-toggle" data-pw-toggle="fp-old" aria-label="Tampilkan password"></button></div>
+    </div>
+    <div class="field">
+      <label for="fp-new">Password Baru</label>
+      <div class="pw-wrap"><input id="fp-new" class="input" type="password" autocomplete="new-password" maxlength="128" required>
+        <button type="button" class="pw-toggle" data-pw-toggle="fp-new" aria-label="Tampilkan password"></button></div>
+      <span class="help">Minimal 8 karakter, mengandung huruf dan angka.</span>
+    </div>
+    <div class="field">
+      <label for="fp-confirm">Konfirmasi Password Baru</label>
+      <div class="pw-wrap"><input id="fp-confirm" class="input" type="password" autocomplete="new-password" maxlength="128" required>
+        <button type="button" class="pw-toggle" data-pw-toggle="fp-confirm" aria-label="Tampilkan password"></button></div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block btn-lg">Simpan Password Baru</button>
+    <button type="button" class="btn btn-ghost btn-block" data-action="logout" style="margin-top:8px">Keluar</button>
+  </form>
+</section>

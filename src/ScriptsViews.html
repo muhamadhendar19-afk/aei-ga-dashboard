@@ -1,0 +1,933 @@
+<script>
+/* =====================================================================
+ * ScriptsViews.html : halaman-halaman Dashboard General Affairs AEI.
+ * ===================================================================== */
+(function () {
+'use strict';
+var A = window.AEI, icon = A.icon, esc = A.esc, $ = A.$, $all = A.$all, S = A.S, api = A.api, can = A.can;
+
+/* ---------------- Grafik (Chart.js) ---------------- */
+var charts = [];
+window.AEI_destroyCharts = function () { charts.forEach(function (c) { try { c.destroy(); } catch (e) {} }); charts = []; };
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function series(i) { return cssVar('--series-' + (i + 1)); }
+function makeChart(canvas, cfg) {
+  if (!window.Chart) { canvas.parentNode.innerHTML = '<div class="empty small">Library grafik belum termuat. Periksa koneksi internet.</div>'; return null; }
+  Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+  Chart.defaults.color = '#5B6478';
+  var c = new Chart(canvas, cfg);
+  charts.push(c);
+  return c;
+}
+function barOptions(opts) {
+  opts = opts || {};
+  var money = !!opts.money, horizontal = !!opts.horizontal;
+  var valueAxis = { beginAtZero: true, grid: { color: '#EEF1F5' }, border: { display: false }, ticks: { precision: 0, callback: function (v) { return money ? A.shortRp(v).replace('Rp ', '') : A.fmtNum(v); } } };
+  var catAxis = { grid: { display: false }, border: { color: '#D5DBE5' }, ticks: { autoSkip: false, maxRotation: 0, callback: function (v) { var l = this.getLabelForValue(v); return String(l).length > 26 ? String(l).slice(0, 25) + '…' : l; } } };
+  return {
+    responsive: true, maintainAspectRatio: false, indexAxis: horizontal ? 'y' : 'x',
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: !!opts.legend, position: 'top', align: 'start', labels: { boxWidth: 12, boxHeight: 12, useBorderRadius: true, borderRadius: 3 } },
+      tooltip: { backgroundColor: '#00183F', titleColor: '#E3C66F', padding: 10, callbacks: { label: function (ctx) { var v = horizontal ? ctx.parsed.x : ctx.parsed.y; return ' ' + ctx.dataset.label + ': ' + (money ? A.rupiah(v) : A.fmtNum(v)); } } }
+    },
+    scales: horizontal ? { x: valueAxis, y: catAxis } : { x: catAxis, y: valueAxis }
+  };
+}
+function dataset(label, data, i) { return { label: label, data: data, backgroundColor: series(i), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28, categoryPercentage: .7, barPercentage: .85 }; }
+function chartCard(id, title, sub, height) {
+  return '<div class="card"><div class="card-head"><div><h3>' + esc(title) + '</h3>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div></div>' +
+    '<div class="card-body"><div class="chart-box" style="height:' + (height || 280) + 'px"><canvas id="' + id + '"></canvas></div></div></div>';
+}
+function orderedEntries(obj, order) {
+  var keys = Object.keys(obj || {});
+  if (order) keys.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
+  return keys.map(function (k) { return [k, obj[k]]; });
+}
+
+/* ---------------- Helper field & lookup ---------------- */
+function mod(key) { return S.boot.modules[key]; }
+function lookups() { return S.boot.lookups || {}; }
+function labelOf(id) { return (lookups().labels || {})[id] || id; }
+function fieldDef(m, name) { return m.fields.filter(function (f) { return f.name === name; })[0]; }
+function fieldLabel(m, name) {
+  if (name === m.idField) return 'ID';
+  var f = fieldDef(m, name);
+  return f ? f.label : name.replace(/_/g, ' ');
+}
+function isBadgeField(name) { return /^(STATUS|PRIORITY|CONDITION|PAYMENT_STATUS|PARTNERSHIP_STATUS|ACTIVE)$/.test(name); }
+function optionsFor(f) {
+  if (f.options) return f.options.map(function (o) { return { id: o, label: f.name === 'PERIOD_MONTH' ? o + ' - ' + A.MONTHS_FULL[Number(o) - 1] : o }; });
+  if (f.source) return (lookups()[f.source] || []).slice();
+  if (f.name === 'PERIOD_YEAR') { var y = new Date().getFullYear(), out = []; for (var i = y + 1; i >= y - 4; i--) out.push({ id: String(i), label: String(i) }); return out; }
+  return [];
+}
+function displayValue(m, name, v, opts) {
+  opts = opts || {};
+  var f = fieldDef(m, name);
+  if (name === m.idField) return '<span class="mono">' + esc(v) + '</span>';
+  if (v === '' || v === null || v === undefined) return '<span class="muted">-</span>';
+  if (isBadgeField(name)) return A.badge(v);
+  if (!f) return /_AT$/.test(name) ? esc(A.fmtDate(v)) : esc(v);
+  switch (f.type) {
+    case 'currency': return esc(A.rupiah(v));
+    case 'number': return name === 'PROGRESS' ? progressBar(v) : (name === 'PERIOD_YEAR' ? esc(v) : esc(A.fmtNum(v)));
+    case 'date': return esc(A.fmtDate(v));
+    case 'select': return esc(f.source ? labelOf(v) : (name === 'PERIOD_MONTH' ? A.MONTHS_FULL[Number(v) - 1] || v : v));
+    case 'quotes': return quotesTable(v);
+    case 'textarea': return opts.short ? esc(String(v).slice(0, 80)) + (String(v).length > 80 ? '…' : '') : esc(v);
+    default: return esc(v);
+  }
+}
+function progressBar(v) { var p = Math.max(0, Math.min(100, A.num(v))); return '<div style="display:flex;align-items:center;gap:8px"><div class="progress" style="flex:1"><div style="width:' + p + '%"></div></div><span class="small">' + p + '%</span></div>'; }
+function quotesTable(v) {
+  var arr = []; try { arr = typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return esc(v); }
+  if (!arr || !arr.length) return '<span class="muted">-</span>';
+  var min = Math.min.apply(null, arr.map(function (q) { return A.num(q.price); }));
+  return '<table class="data static" style="min-width:0"><thead><tr><th>Vendor</th><th class="num">Harga</th><th>Catatan</th></tr></thead><tbody>' +
+    arr.map(function (q) { return '<tr><td>' + esc(q.vendor) + (A.num(q.price) === min ? ' <span class="badge b-success">Termurah</span>' : '') + '</td><td class="num">' + esc(A.rupiah(q.price)) + '</td><td>' + esc(q.note || '') + '</td></tr>'; }).join('') + '</tbody></table>';
+}
+function refreshLookups() { return api('app.lookups', {}, { silent: true, quiet: true }).then(function (l) { S.boot.lookups = l; }).catch(function () {}); }
+function emptyState(text, ic) { return '<div class="empty">' + icon(ic || 'inbox') + '<div>' + esc(text) + '</div></div>'; }
+function yearOptions(sel) { var y = new Date().getFullYear(), h = ''; for (var i = y + 1; i >= y - 4; i--) h += '<option value="' + i + '"' + (String(sel) === String(i) ? ' selected' : '') + '>' + i + '</option>'; return h; }
+function outletOptions(sel, allLabel) { return '<option value="">' + esc(allLabel || 'Semua Lokasi') + '</option>' + (lookups().outlet || []).map(function (o) { return '<option value="' + esc(o.id) + '"' + (sel === o.id ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join(''); }
+
+/* =====================================================================
+ * DASHBOARD OVERVIEW
+ * ===================================================================== */
+A.VIEWS.dashboard = function (el) {
+  A.setTitle('Dashboard Overview');
+  var st = { year: String(new Date().getFullYear()), outlet: '' };
+  el.innerHTML = '<div class="card" style="margin-bottom:16px"><div class="toolbar" style="border:0">' +
+    '<b style="color:var(--navy-900)">Filter</b><select class="input" id="db-year">' + yearOptions(st.year) + '</select>' +
+    '<select class="input" id="db-outlet">' + outletOptions('') + '</select><div class="grow"></div>' +
+    '<button class="btn btn-outline btn-sm" id="db-refresh">' + icon('refresh') + 'Muat Ulang</button></div></div><div id="db-body"></div>';
+  function load() {
+    window.AEI_destroyCharts();
+    $('#db-body').innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+    api('dashboard.overview', st).then(render).catch(function () { $('#db-body').innerHTML = '<div class="card">' + emptyState('Data dashboard gagal dimuat.', 'alert') + '</div>'; });
+  }
+  $('#db-year').addEventListener('change', function () { st.year = this.value; load(); });
+  $('#db-outlet').addEventListener('change', function () { st.outlet = this.value; load(); });
+  $('#db-refresh').addEventListener('click', load);
+  load();
+
+  function render(d) {
+    var k = d.kpi;
+    var tiles = [
+      ['box', 'Total Aset Perusahaan', A.fmtNum(k.totalAssets), 'Nilai ' + A.shortRp(k.totalAssetValue)],
+      ['pin', 'Outlet Terdaftar', A.fmtNum(k.totalOutlets), 'HO & cabang aktif'],
+      ['inbox', 'Permintaan GA', A.fmtNum(k.totalRequests), 'Tahun ' + d.year],
+      ['tool', 'Permintaan Maintenance', A.fmtNum(k.totalMaintenance), k.overdueMaintenance + ' lewat jadwal'],
+      ['cart', 'Procurement', A.fmtNum(k.totalProcurement), 'Tahun ' + d.year],
+      ['send', 'Anggaran Diajukan', A.shortRp(k.budgetRequested), 'Di luar draft'],
+      ['approve', 'Anggaran Disetujui', A.shortRp(k.budgetApproved), 'Approved & completed', 'gold'],
+      ['receipt', 'Realisasi Anggaran', A.shortRp(k.budgetRealized), k.budgetApproved ? Math.round(k.budgetRealized / k.budgetApproved * 100) + '% dari disetujui' : '-'],
+      ['wallet', 'Sisa Anggaran', A.shortRp(k.budgetRemaining), 'Disetujui - realisasi', 'gold'],
+      ['clock', 'Menunggu Persetujuan', A.fmtNum(k.waitingApproval), 'Semua modul'],
+      ['check', 'Permintaan Selesai', A.fmtNum(k.completed), 'Request, maintenance, procurement'],
+      ['pause', 'Permintaan Tertunda', A.fmtNum(k.pending), k.pendingRequests + ' pending, ' + k.overdueMaintenance + ' terlambat']
+    ];
+    var html = '<div class="kpi-grid">' + tiles.map(function (t) {
+      return '<div class="kpi ' + (t[4] || '') + '"><div class="k-icon">' + icon(t[0]) + '</div><div><div class="k-label">' + esc(t[1]) + '</div><div class="k-value">' + esc(t[2]) + '</div><div class="k-note">' + esc(t[3]) + '</div></div></div>';
+    }).join('') + '</div>';
+    html += '<div class="grid-2">' + chartCard('ch-budget', 'Penggunaan Anggaran Bulanan', 'Anggaran bulanan disetujui vs realisasi biaya, ' + d.year) + chartCard('ch-outlet', 'Biaya Operasional per Cabang', 'Total biaya tercatat, ' + d.year) + '</div>';
+    html += '<div class="grid-3">' + chartCard('ch-request', 'Status Permintaan GA', null, 240) + chartCard('ch-mtn', 'Statistik Maintenance', 'Jumlah tiket per status', 240) + chartCard('ch-prc', 'Statistik Procurement', 'Jumlah pengadaan per status', 240) + '</div>';
+    html += '<div class="grid-2"><div class="card"><div class="card-head"><h3>Menunggu Persetujuan Anda</h3></div><div class="card-body" id="db-approvals"></div></div>' +
+      '<div class="card"><div class="card-head"><h3>Aktivitas Terbaru</h3></div><div class="card-body" id="db-activity"></div></div></div>';
+    $('#db-body').innerHTML = html;
+
+    var mb = d.charts.monthlyBudget;
+    makeChart($('#ch-budget'), { type: 'bar', data: { labels: A.MONTHS, datasets: [dataset('Anggaran disetujui', mb.map(function (x) { return x.approved; }), 0), dataset('Realisasi biaya', mb.map(function (x) { return x.realized; }), 1)] }, options: barOptions({ money: true, legend: true }) });
+    var co = Object.keys(d.charts.costByOutlet).map(function (k2) { return [k2, d.charts.costByOutlet[k2]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 12);
+    if (co.length) makeChart($('#ch-outlet'), { type: 'bar', data: { labels: co.map(function (x) { return x[0]; }), datasets: [dataset('Biaya', co.map(function (x) { return x[1]; }), 0)] }, options: barOptions({ money: true, horizontal: true }) });
+    else $('#ch-outlet').parentNode.innerHTML = emptyState('Belum ada biaya operasional tercatat.', 'receipt');
+    statusChart('ch-request', d.charts.requestStatus, ['Open', 'In Progress', 'Pending', 'Completed', 'Rejected', 'Cancelled'], 'Permintaan');
+    statusChart('ch-mtn', d.charts.maintenanceStatus, ['Open', 'Under Review', 'Waiting Approval', 'In Progress', 'Completed', 'Rejected', 'Cancelled'], 'Tiket');
+    statusChart('ch-prc', d.charts.procurementStatus, ['Draft', 'Submitted', 'Under Review', 'Waiting Approval', 'Approved', 'Ordered', 'Received', 'Completed', 'Rejected'], 'Pengadaan');
+
+    $('#db-approvals').innerHTML = d.myApprovals.length ? '<ul class="list-clean">' + d.myApprovals.map(function (a) {
+      return '<li><div><div class="mono small">' + esc(a.id) + '</div><b>' + esc(a.moduleLabel) + '</b> <span class="muted">' + esc(a.title || '') + '</span><div class="small muted">Tahap ' + a.stepNo + '/' + a.totalSteps + ' (' + esc(a.step) + ') &middot; ' + esc(A.rupiah(a.amount)) + '</div></div>' +
+        '<button class="btn btn-outline btn-sm" data-open="' + esc(a.module) + '|' + esc(a.id) + '">Tinjau</button></li>';
+    }).join('') + '</ul>' : emptyState('Tidak ada pengajuan yang menunggu keputusan Anda.', 'approve');
+    $all('[data-open]', $('#db-approvals')).forEach(function (b) { b.addEventListener('click', function () { var p = b.getAttribute('data-open').split('|'); openDetail(p[0], p[1]); }); });
+    $('#db-activity').innerHTML = d.recentActivity.length ? '<ul class="list-clean">' + d.recentActivity.map(function (r) {
+      return '<li><div><b>' + esc(r.ACTION.replace(/_/g, ' ')) + '</b> <span class="mono small">' + esc(r.REF_ID) + '</span><div class="small muted">' + esc(r.USERNAME || 'sistem') + ' &middot; ' + esc(r.MODULE) + '</div></div><span class="small muted">' + esc(A.fmtDate(r.TIMESTAMP)) + '</span></li>';
+    }).join('') + '</ul>' : emptyState(can('audit.view') ? 'Belum ada aktivitas.' : 'Riwayat aktivitas hanya untuk role dengan akses Audit Log.', 'activity');
+  }
+  function statusChart(id, obj, order, label) {
+    var e = orderedEntries(obj, order);
+    if (!e.length) { $('#' + id).parentNode.innerHTML = emptyState('Belum ada data.', 'chart'); return; }
+    makeChart($('#' + id), { type: 'bar', data: { labels: e.map(function (x) { return x[0]; }), datasets: [dataset(label, e.map(function (x) { return x[1]; }), 0)] }, options: barOptions({ horizontal: true }) });
+  }
+};
+
+/* =====================================================================
+ * MODUL GENERIK (list, filter, detail, form, status, approval)
+ * ===================================================================== */
+var MODULE_ICONS = { REQUEST: 'inbox', ASSET: 'box', MAINTENANCE: 'tool', PROCUREMENT: 'cart', BUDGET: 'wallet', EXPENSE: 'receipt', VENDOR: 'truck', OUTLET: 'pin', ASSET_CATEGORY: 'database', BUDGET_CATEGORY: 'database', EXPENSE_CATEGORY: 'database', APPROVAL_MATRIX: 'approve' };
+var PAGE_TITLES = { REQUEST: 'Permintaan GA', ASSET: 'Asset Management', MAINTENANCE: 'Maintenance Management', PROCUREMENT: 'Procurement Management', BUDGET: 'Budget Management', EXPENSE: 'Expense Tracking', VENDOR: 'Vendor Management' };
+var listRefreshers = {};
+
+A.VIEWS.module = function (el, key) {
+  var m = mod(key);
+  if (!m) { el.innerHTML = '<div class="card">' + emptyState('Anda tidak memiliki akses ke modul ini.', 'shield') + '</div>'; return; }
+  A.setTitle(PAGE_TITLES[key] || m.label);
+  moduleList(el, key);
+};
+
+function moduleList(container, key) {
+  var m = mod(key);
+  var st = { page: 1, pageSize: 25, search: '', filters: {}, dateFrom: '', dateTo: '', onlyArchived: false, sortField: 'CREATED_AT', sortDir: 'desc' };
+  var lastRows = [];
+  var filterHtml = (m.filters || []).map(function (fname) {
+    var f = fieldDef(m, fname); if (!f) return '';
+    return '<select class="input" data-filter="' + fname + '" aria-label="' + esc(f.label) + '"><option value="">' + esc(f.label) + ': Semua</option>' +
+      optionsFor(f).map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>'; }).join('') + '</select>';
+  }).join('');
+  var dated = m.dateField && m.dateField !== 'CREATED_AT' && key !== 'ASSET';
+  container.innerHTML = '<div class="card">' +
+    '<div class="card-head"><div><h3>' + icon(MODULE_ICONS[key] || 'file') + ' ' + esc(m.label) + '</h3><div class="sub" data-count></div></div><div class="row-actions">' +
+    (key === 'EXPENSE' ? '<button class="btn btn-outline btn-sm" data-expense-report>' + icon('chart') + 'Laporan Biaya</button>' : '') +
+    (can(m.perm + '.export') || can('report.export') ? '<button class="btn btn-outline btn-sm" data-export>' + icon('download') + 'Excel</button>' : '') +
+    (can(m.perm + '.create') ? '<button class="btn btn-primary btn-sm" data-add>' + icon('plus') + 'Tambah</button>' : '') + '</div></div>' +
+    '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" data-search placeholder="Cari ID, nama, deskripsi..."></div>' + filterHtml +
+    (dated ? '<input type="date" class="input" data-from aria-label="Dari tanggal"><input type="date" class="input" data-to aria-label="Sampai tanggal">' : '') +
+    (can(m.perm + '.archive') ? '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-archived> Arsip</label>' : '') + '</div>' +
+    '<div data-summary></div><div class="table-wrap" data-table></div><div class="pager" data-pager></div></div>';
+  var q = function (s) { return $(s, container); };
+
+  function load() {
+    q('[data-table]').innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+    api('module.list', { module: key, page: st.page, pageSize: st.pageSize, search: st.search, filters: st.filters, dateFrom: st.dateFrom, dateTo: st.dateTo, onlyArchived: st.onlyArchived, sortField: st.sortField, sortDir: st.sortDir }, { silent: true })
+      .then(render).catch(function () { q('[data-table]').innerHTML = emptyState('Data gagal dimuat.', 'alert'); });
+  }
+  listRefreshers[key] = load;
+  function render(res) {
+    lastRows = res.rows;
+    q('[data-count]').textContent = A.fmtNum(res.total) + ' data' + (st.onlyArchived ? ' (arsip)' : '');
+    var sm = res.summary, sh = '';
+    if (sm) {
+      var names = { totalValue: 'Nilai aset', estimated: 'Estimasi biaya', actual: 'Biaya aktual', total: 'Total', requested: 'Diajukan', approved: 'Disetujui', realized: 'Realisasi', remaining: 'Sisa' };
+      sh = '<div class="summary-strip">' + Object.keys(sm).map(function (k) { return '<span>' + esc(names[k] || k) + ': <b>' + esc(A.rupiah(sm[k])) + '</b></span>'; }).join('') + '</div>';
+    }
+    q('[data-summary]').innerHTML = sh;
+    if (!res.rows.length) { q('[data-table]').innerHTML = emptyState(st.search || Object.keys(st.filters).some(function (k) { return st.filters[k]; }) ? 'Tidak ada data yang cocok dengan pencarian/filter.' : 'Belum ada data. ' + (can(m.perm + '.create') ? 'Klik "Tambah" untuk membuat data baru.' : ''), MODULE_ICONS[key]); q('[data-pager]').innerHTML = ''; return; }
+    var cols = m.listColumns;
+    q('[data-table]').innerHTML = '<table class="data"><thead><tr>' + cols.map(function (c) {
+      var f = fieldDef(m, c), numCol = f && (f.type === 'currency' || (f.type === 'number' && c !== 'PROGRESS' && c !== 'PERIOD_YEAR'));
+      return '<th class="sortable ' + (numCol ? 'num' : '') + '" data-sort="' + c + '">' + esc(fieldLabel(m, c)) + (st.sortField === c ? (st.sortDir === 'asc' ? ' ▲' : ' ▼') : '') + '</th>';
+    }).join('') + '</tr></thead><tbody>' + res.rows.map(function (r) {
+      return '<tr data-id="' + esc(r[m.idField]) + '">' + cols.map(function (c) {
+        var f = fieldDef(m, c), numCol = f && (f.type === 'currency' || (f.type === 'number' && c !== 'PROGRESS' && c !== 'PERIOD_YEAR'));
+        return '<td class="' + (numCol ? 'num' : '') + (c === m.idField ? ' mono' : '') + '">' + displayValue(m, c, r[c], { short: true }) + '</td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table>';
+    var pages = Math.max(1, Math.ceil(res.total / st.pageSize));
+    q('[data-pager]').innerHTML = '<span>Halaman ' + st.page + ' dari ' + pages + ' &middot; ' + A.fmtNum(res.total) + ' data</span><div class="btns">' +
+      '<button class="btn btn-outline btn-sm" data-prev ' + (st.page <= 1 ? 'disabled' : '') + '>Sebelumnya</button><button class="btn btn-outline btn-sm" data-next ' + (st.page >= pages ? 'disabled' : '') + '>Berikutnya</button></div>';
+    q('[data-prev]').addEventListener('click', function () { st.page--; load(); });
+    q('[data-next]').addEventListener('click', function () { st.page++; load(); });
+    $all('tbody tr', container).forEach(function (tr) { tr.addEventListener('click', function () { openDetail(key, tr.getAttribute('data-id')); }); });
+    $all('th[data-sort]', container).forEach(function (th) { th.addEventListener('click', function () { var f = th.getAttribute('data-sort'); if (st.sortField === f) st.sortDir = st.sortDir === 'asc' ? 'desc' : 'asc'; else { st.sortField = f; st.sortDir = 'asc'; } load(); }); });
+  }
+  q('[data-search]').addEventListener('input', A.debounce(function () { st.search = this.value.trim(); st.page = 1; load(); }, 350));
+  $all('[data-filter]', container).forEach(function (s) { s.addEventListener('change', function () { st.filters[s.getAttribute('data-filter')] = s.value; st.page = 1; load(); }); });
+  if (q('[data-from]')) { q('[data-from]').addEventListener('change', function () { st.dateFrom = this.value; st.page = 1; load(); }); q('[data-to]').addEventListener('change', function () { st.dateTo = this.value; st.page = 1; load(); }); }
+  if (q('[data-archived]')) q('[data-archived]').addEventListener('change', function () { st.onlyArchived = this.checked; st.page = 1; load(); });
+  if (q('[data-add]')) q('[data-add]').addEventListener('click', function () { openForm(key, null); });
+  if (q('[data-expense-report]')) q('[data-expense-report]').addEventListener('click', openExpenseReport);
+  if (q('[data-export]')) q('[data-export]').addEventListener('click', function () {
+    var p = { module: key, all: true, page: 1, pageSize: 5000, search: st.search, filters: st.filters, dateFrom: st.dateFrom, dateTo: st.dateTo, onlyArchived: st.onlyArchived, sortField: st.sortField, sortDir: st.sortDir };
+    api('module.list', p).then(function (res) {
+      var cols = m.listColumns.map(function (c) { var f = fieldDef(m, c); return { key: c, label: fieldLabel(m, c), type: f ? f.type : 'text' }; });
+      A.exportExcel({ title: 'Data ' + m.label, period: 'Sesuai filter', scope: 'HO & Cabang', columns: cols, generatedAt: new Date().toLocaleString('id-ID'), generatedBy: S.user.FULL_NAME,
+        rows: res.rows.map(function (r) { var o = {}; cols.forEach(function (c) { o[c.key] = c.type === 'select' && fieldDef(m, c.key).source ? labelOf(r[c.key]) : r[c.key]; }); return o; }) });
+    });
+  });
+  load();
+}
+
+/* ---------------- Detail ---------------- */
+var STATUS_FILES = { PROCUREMENT: { Ordered: { field: 'PURCHASE_PROOF', label: 'Bukti Pembelian (PO/Invoice)' }, Completed: { field: 'PAYMENT_PROOF', label: 'Bukti Pembayaran' } } };
+var NOTE_REQUIRED = { REQUEST: ['Rejected', 'Pending', 'Cancelled'], MAINTENANCE: ['Rejected', 'Cancelled'] };
+
+function openDetail(key, id) {
+  var m = mod(key);
+  if (!m) return A.toast('Anda tidak memiliki akses ke modul ini.', 'error');
+  var approver = can(m.perm + '.approve') || can('approval.finance');
+  Promise.all([api('module.get', { module: key, id: id }), approver && m.approval ? api('approval.pending', {}, { silent: true, quiet: true }).catch(function () { return []; }) : Promise.resolve([])])
+    .then(function (res) { renderDetail(key, res[0], res[1]); }).catch(function () {});
+}
+
+function renderDetail(key, d, pending) {
+  var m = mod(key), r = d.record, status = m.statusField ? r[m.statusField] : '';
+  var archived = String(r.IS_ARCHIVED).toUpperCase() === 'TRUE';
+  var docsBy = {};
+  d.documents.forEach(function (doc) { (docsBy[doc.FIELD] = docsBy[doc.FIELD] || []).push(doc); });
+  var html = '';
+  if (archived) html += '<div class="alert warning">' + icon('archive') + '<div>Data ini telah diarsipkan pada ' + esc(A.fmtDate(r.ARCHIVED_AT)) + '. Riwayat tetap tersimpan.</div></div>';
+  if (r.LAST_APPROVAL_NOTE && /Revision|Rejected/.test(status)) html += '<div class="alert ' + (status === 'Rejected' ? 'error' : 'warning') + '">' + icon('alert') + '<div><b>Catatan approver:</b> ' + esc(r.LAST_APPROVAL_NOTE) + '</div></div>';
+  html += '<div class="detail-grid">';
+  m.fields.forEach(function (f) {
+    if (f.type === 'file' || f.type === 'image') return;
+    var v = r[f.name];
+    if ((v === '' || v === null || v === undefined) && f.form === false) return;
+    var full = f.type === 'textarea' || f.type === 'quotes';
+    var lbl = f.label + (f.name === 'APPROVED_AMOUNT' && /^Waiting|Under Review/.test(status) ? ' (sementara, tahap sebelumnya)' : '');
+    html += '<div class="' + (full ? 'full' : '') + '"><div class="d-label">' + esc(lbl) + '</div><div class="d-value">' + displayValue(m, f.name, v) + '</div></div>';
+  });
+  if (m.approval && r.APPROVAL_STEPS) html += '<div><div class="d-label">Alur Persetujuan</div><div class="d-value">' + esc(String(r.APPROVAL_STEPS).replace(/>/g, ' → ')) + '</div></div>';
+  html += '<div><div class="d-label">Dibuat</div><div class="d-value">' + esc(r.CREATED_BY_NAME || labelOf(r.CREATED_BY) || '-') + ' &middot; ' + esc(A.fmtDate(r.CREATED_AT)) + '</div></div>';
+  html += '<div><div class="d-label">Terakhir diperbarui</div><div class="d-value">' + esc(labelOf(r.UPDATED_BY) || '-') + ' &middot; ' + esc(A.fmtDate(r.UPDATED_AT)) + '</div></div></div>';
+
+  var fileFields = m.fields.filter(function (f) { return f.type === 'file' || f.type === 'image'; });
+  if (fileFields.length) {
+    html += '<div class="section-title">' + icon('file') + 'Foto & Dokumen</div><div class="detail-grid">';
+    fileFields.forEach(function (f) {
+      var docs = docsBy[f.name] || [];
+      html += '<div><div class="d-label">' + esc(f.label) + '</div><div class="d-value doc-list">' + (docs.length ? docs.map(function (doc) { return '<span class="doc-chip" data-doc="' + esc(doc.DOC_ID) + '">' + icon(f.type === 'image' ? 'eye' : 'download') + esc(doc.FILE_NAME) + '</span>'; }).join('') : '<span class="muted">Belum ada</span>') + '</div></div>';
+    });
+    html += '</div>';
+  }
+  if (m.approval && d.approvals.length) html += '<div class="section-title">' + icon('approve') + 'Riwayat Persetujuan</div>' + approvalTimeline(d.approvals);
+  if (d.extra) html += extraSections(key, d.extra);
+  if (d.audit && d.audit.length) {
+    html += '<div class="section-title">' + icon('clock') + 'Riwayat Perubahan</div><details><summary class="small" style="cursor:pointer">Tampilkan ' + d.audit.length + ' catatan audit</summary><ul class="timeline" style="margin-top:10px">' +
+      d.audit.map(function (a) { return '<li><div class="t-head">' + esc(a.ACTION.replace(/_/g, ' ')) + '</div><div class="t-meta">' + esc(a.USERNAME || 'sistem') + ' (' + esc(a.ROLE || '-') + ') &middot; ' + esc(A.fmtDate(a.TIMESTAMP)) + '</div>' + (a.DETAIL ? '<div class="t-note small">' + esc(prettyDetail(a.DETAIL)) + '</div>' : '') + '</li>'; }).join('') + '</ul></details>';
+  }
+
+  var footer = [];
+  var pend = (pending || []).filter(function (p) { return p.module === key && p.id === r[m.idField]; })[0];
+  if (pend && !archived) {
+    if (pend.ownSubmission) html = '<div class="alert info">' + icon('shield') + '<div>Pengajuan ini milik Anda sendiri, sehingga Anda tidak dapat memberikan keputusan persetujuan.</div></div>' + html;
+    else {
+      html = '<div class="alert warning">' + icon('approve') + '<div>Pengajuan ini menunggu keputusan Anda (tahap ' + pend.stepNo + '/' + pend.totalSteps + ': ' + esc(pend.step) + ').</div></div>' + html;
+      footer.push({ label: 'Minta Revisi', icon: 'edit', onClick: function (dlg) { decideModal(key, r, 'REVISION', dlg); } });
+      footer.push({ label: 'Tolak', icon: 'x', cls: 'btn-danger', onClick: function (dlg) { decideModal(key, r, 'REJECT', dlg); } });
+      footer.push({ label: 'Setujui', icon: 'check', cls: 'btn-success', onClick: function (dlg) { decideModal(key, r, 'APPROVE', dlg); } });
+    }
+  }
+  if (!archived && can(m.perm + '.update')) {
+    var editable = !m.editableStatuses || m.editableStatuses.indexOf(status) > -1;
+    if (key === 'ASSET' && status === 'Dihapuskan') editable = false;
+    if (m.approval && m.approval.submitStatuses.indexOf(status) > -1) footer.unshift({ label: 'Ajukan Persetujuan', icon: 'send', cls: 'btn-gold', onClick: function (dlg) { submitApproval(key, r, dlg); } });
+    (m.transitions[status] || []).forEach(function (to) {
+      footer.unshift({ label: '→ ' + to, cls: /Reject|Cancel/.test(to) ? 'btn-outline' : 'btn-outline', onClick: function (dlg) { statusModal(key, r, to, dlg); } });
+    });
+    if (key === 'ASSET' && status !== 'Dihapuskan') footer.unshift({ label: 'Mutasi / Penghapusan', icon: 'repeat', onClick: function (dlg) { mutateModal(r, dlg); } });
+    if (key === 'MAINTENANCE' && status === 'In Progress') footer.unshift({ label: 'Update Progress', icon: 'activity', cls: 'btn-primary', onClick: function (dlg) { progressModal(r, dlg); } });
+    if (key === 'PROCUREMENT' && status === 'Ordered') footer.unshift({ label: 'Catat Penerimaan', icon: 'box', cls: 'btn-primary', onClick: function (dlg) { receiveModal(r, dlg); } });
+    if (key === 'VENDOR') footer.unshift({ label: 'Evaluasi Vendor', icon: 'star', onClick: function (dlg) { evaluateModal(r, dlg); } });
+    if (editable) footer.unshift({ label: 'Edit', icon: 'edit', onClick: function (dlg) { dlg.close(); openForm(key, r, d.documents); } });
+  }
+  if (can(m.perm + '.archive')) {
+    if (!archived) footer.unshift({ label: 'Arsipkan', icon: 'archive', onClick: function (dlg) { archiveRecord(key, r, dlg); } });
+    else footer.unshift({ label: 'Pulihkan', icon: 'restore', onClick: function (dlg) { api('module.restore', { module: key, id: r[m.idField] }).then(function () { A.toast('Data dipulihkan.', 'success'); dlg.close(); afterChange(key); }); } });
+  }
+  var dlg = A.modal({ title: (r[m.titleField] ? String(r[m.titleField]).slice(0, 70) : m.label), subtitle: m.label + ' · ' + r[m.idField] + (status ? ' · ' + status : ''), size: 'lg', body: html, footer: footer });
+  $all('[data-doc]', dlg.el).forEach(function (c) { c.addEventListener('click', function () { A.downloadDoc(c.getAttribute('data-doc')); }); });
+  $all('[data-open-detail]', dlg.el).forEach(function (c) { c.addEventListener('click', function () { var p = c.getAttribute('data-open-detail').split('|'); dlg.close(); openDetail(p[0], p[1]); }); });
+}
+
+function prettyDetail(s) {
+  try {
+    var o = JSON.parse(s);
+    if (o && typeof o === 'object') return Object.keys(o).map(function (k) { var v = o[k]; if (v && typeof v === 'object' && 'from' in v) return k + ': ' + (v.from === '' ? '-' : v.from) + ' → ' + (v.to === '' ? '-' : v.to); return k + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v); }).join('\n');
+  } catch (e) {}
+  return s;
+}
+
+function approvalTimeline(list) {
+  var names = { SUBMITTED: 'Diajukan', APPROVED: 'Disetujui', REJECTED: 'Ditolak', REVISION_REQUIRED: 'Revisi diminta' };
+  var cls = { APPROVED: 'ok', REJECTED: 'bad', REVISION_REQUIRED: 'rev' };
+  return '<ul class="timeline">' + list.map(function (a) {
+    return '<li class="' + (cls[a.DECISION] || '') + '"><div class="t-head">' + esc(names[a.DECISION] || a.DECISION) + (a.STEP_ROLE && a.STEP_ROLE !== 'SUBMIT' ? ' &middot; tahap ' + esc(a.STEP_ROLE) : '') + '</div>' +
+      '<div class="t-meta">' + esc(a.APPROVER_NAME) + ' (' + esc(a.APPROVER_ROLE) + ') &middot; ' + esc(A.fmtDate(a.DECIDED_AT)) + ' &middot; diajukan ' + esc(A.rupiah(a.REQUESTED_AMOUNT)) + (a.APPROVED_AMOUNT !== '' && a.APPROVED_AMOUNT !== null && a.APPROVED_AMOUNT !== undefined ? ' &middot; disetujui ' + esc(A.rupiah(a.APPROVED_AMOUNT)) : '') + '</div>' +
+      (a.NOTE && String(a.NOTE).trim() ? '<div class="t-note">' + esc(a.NOTE) + '</div>' : '') + '</li>';
+  }).join('') + '</ul>';
+}
+
+function miniTable(cols, rows, linkModule, idKey) {
+  if (!rows || !rows.length) return '<div class="muted small">Belum ada data.</div>';
+  return '<div class="table-wrap"><table class="data ' + (linkModule ? '' : 'static') + '" style="min-width:520px"><thead><tr>' + cols.map(function (c) { return '<th class="' + (c[2] === 'rp' ? 'num' : '') + '">' + esc(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    rows.map(function (r) {
+      return '<tr ' + (linkModule ? 'data-open-detail="' + esc(linkModule) + '|' + esc(r[idKey]) + '"' : '') + '>' + cols.map(function (c) {
+        var v = r[c[0]];
+        if (c[2] === 'rp') return '<td class="num">' + esc(A.rupiah(v)) + '</td>';
+        if (c[2] === 'date') return '<td>' + esc(A.fmtDate(v)) + '</td>';
+        if (c[2] === 'badge') return '<td>' + A.badge(v) + '</td>';
+        if (c[2] === 'label') return '<td>' + esc(labelOf(v)) + '</td>';
+        if (c[2] === 'id') return '<td class="mono">' + esc(v) + '</td>';
+        return '<td>' + esc(v) + '</td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+function extraSections(key, x) {
+  var h = '';
+  if (key === 'ASSET') {
+    h += '<div class="section-title">' + icon('repeat') + 'Riwayat Mutasi Aset</div>' + miniTable([['MUTATION_ID', 'ID', 'id'], ['MUTATION_DATE', 'Tanggal', 'date'], ['MUTATION_TYPE', 'Jenis'], ['FROM_OUTLET', 'Dari', 'label'], ['TO_OUTLET', 'Ke', 'label'], ['FROM_PIC', 'PIC Lama'], ['TO_PIC', 'PIC Baru'], ['TO_STATUS', 'Status'], ['REASON', 'Alasan']], x.mutations);
+    h += '<div class="section-title">' + icon('tool') + 'Riwayat Perawatan</div>' + miniTable([['TICKET_ID', 'Tiket', 'id'], ['REPORT_DATE', 'Tanggal', 'date'], ['DAMAGE_CATEGORY', 'Kategori'], ['ACTUAL_COST', 'Biaya Aktual', 'rp'], ['STATUS', 'Status', 'badge']], x.maintenance, mod('MAINTENANCE') ? 'MAINTENANCE' : null, 'TICKET_ID');
+    h += '<div class="section-title">' + icon('archive') + 'Riwayat Penghapusan Aset</div>' + miniTable([['MUTATION_ID', 'ID', 'id'], ['MUTATION_DATE', 'Tanggal', 'date'], ['REASON', 'Alasan'], ['CREATED_BY_NAME', 'Oleh']], x.disposals);
+  }
+  if (key === 'VENDOR') {
+    h += '<div class="section-title">' + icon('star') + 'Evaluasi Vendor ' + (x.averageScore !== null ? '<span class="badge b-gold">Rata-rata ' + esc(x.averageScore) + ' / 5</span>' : '') + '</div>' +
+      miniTable([['EVALUATION_DATE', 'Tanggal', 'date'], ['QUALITY_SCORE', 'Kualitas'], ['TIMELINESS_SCORE', 'Ketepatan'], ['PRICE_SCORE', 'Harga'], ['SERVICE_SCORE', 'Layanan'], ['TOTAL_SCORE', 'Skor'], ['NOTE', 'Catatan'], ['CREATED_BY_NAME', 'Oleh']], x.evaluations);
+    h += '<div class="section-title">' + icon('cart') + 'Riwayat Transaksi (Procurement & Biaya)</div>' +
+      miniTable([['PROCUREMENT_ID', 'ID', 'id'], ['REQUEST_DATE', 'Tanggal', 'date'], ['ITEM_NAME', 'Barang/Jasa'], ['TOTAL_AMOUNT', 'Nilai', 'rp'], ['STATUS', 'Status', 'badge']], x.procurements, mod('PROCUREMENT') ? 'PROCUREMENT' : null, 'PROCUREMENT_ID') +
+      '<div style="height:10px"></div>' + miniTable([['EXPENSE_ID', 'ID', 'id'], ['TRANSACTION_DATE', 'Tanggal', 'date'], ['DESCRIPTION', 'Deskripsi'], ['AMOUNT', 'Nominal', 'rp'], ['PAYMENT_STATUS', 'Pembayaran', 'badge']], x.expenses, mod('EXPENSE') ? 'EXPENSE' : null, 'EXPENSE_ID');
+    h += '<div class="section-title">' + icon('tool') + 'Riwayat Pekerjaan (Maintenance)</div>' +
+      miniTable([['TICKET_ID', 'Tiket', 'id'], ['REPORT_DATE', 'Tanggal', 'date'], ['DAMAGE_CATEGORY', 'Kategori'], ['ACTUAL_COST', 'Biaya', 'rp'], ['STATUS', 'Status', 'badge']], x.maintenance, mod('MAINTENANCE') ? 'MAINTENANCE' : null, 'TICKET_ID');
+  }
+  return h;
+}
+
+/* ---------------- Form tambah/edit ---------------- */
+function openForm(key, rec, docs) {
+  var m = mod(key), isEdit = !!rec;
+  var docsBy = {};
+  (docs || []).forEach(function (d) { (docsBy[d.FIELD] = docsBy[d.FIELD] || []).push(d); });
+  var html = '<form class="form-grid" novalidate>';
+  m.fields.forEach(function (f) {
+    if (f.form === false) return;
+    var v = rec ? rec[f.name] : '';
+    if (!isEdit) {
+      if (f.type === 'date' && /REQUEST_DATE|REPORT_DATE|TRANSACTION_DATE/.test(f.name)) v = A.todayStr();
+      if (f.name === 'PERIOD_YEAR') v = new Date().getFullYear();
+      if (f.name === 'CATEGORY' && key === 'APPROVAL_MATRIX') v = '*';
+      if (f.name === 'ACTIVE') v = 'Ya';
+      if (f.name === 'STATUS' && f.options) v = f.options[0];
+      if (f.name === 'PARTNERSHIP_STATUS') v = 'Aktif';
+    }
+    var locked = isEdit && f.lockOnUpdate;
+    var full = f.type === 'textarea' || f.type === 'quotes' || f.type === 'file' || f.type === 'image';
+    var id = 'f_' + f.name;
+    var label = '<label for="' + id + '">' + esc(f.label) + (f.required && !locked ? ' <span class="req">*</span>' : '') + '</label>';
+    var input = '';
+    var dis = locked ? ' disabled' : '';
+    switch (f.type) {
+      case 'textarea': input = '<textarea class="input" id="' + id + '" name="' + f.name + '" maxlength="' + (f.max || 2000) + '"' + dis + '>' + esc(v) + '</textarea>'; break;
+      case 'select':
+        input = '<select class="input" id="' + id + '" name="' + f.name + '"' + dis + '><option value="">- Pilih -</option>' + optionsFor(f).map(function (o) { return '<option value="' + esc(o.id) + '"' + (String(v) === String(o.id) ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') +
+          (v && f.source && !optionsFor(f).some(function (o) { return o.id === v; }) ? '<option value="' + esc(v) + '" selected>' + esc(labelOf(v)) + ' (tidak aktif)</option>' : '') + '</select>'; break;
+      case 'currency': case 'number': input = '<input class="input" type="number" inputmode="decimal" id="' + id + '" name="' + f.name + '" value="' + esc(v) + '"' + (f.min !== undefined ? ' min="' + f.min + '"' : '') + ' step="any"' + dis + '>'; break;
+      case 'date': input = '<input class="input" type="date" id="' + id + '" name="' + f.name + '" value="' + esc(String(v || '').slice(0, 10)) + '"' + dis + '>'; break;
+      case 'email': input = '<input class="input" type="email" id="' + id + '" name="' + f.name + '" value="' + esc(v) + '"' + dis + '>'; break;
+      case 'phone': input = '<input class="input" type="tel" id="' + id + '" name="' + f.name + '" value="' + esc(v) + '"' + dis + '>'; break;
+      case 'quotes': input = '<div data-quotes="' + f.name + '"></div><button type="button" class="btn btn-outline btn-sm" data-add-quote>' + icon('plus') + 'Tambah Penawaran</button>'; break;
+      case 'file': case 'image':
+        var existing = (docsBy[f.name] || []).map(function (d) { return '<label><input type="checkbox" data-remove-doc="' + esc(d.DOC_ID) + '"> hapus ' + esc(d.FILE_NAME) + '</label>'; }).join('');
+        input = (existing ? '<div class="file-existing">' + existing + '</div>' : '') + '<input class="input" type="file" multiple data-field="' + f.name + '" id="' + id + '"' + (f.type === 'image' ? ' accept="image/*"' : ' accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"') + '>';
+        break;
+      default: input = '<input class="input" id="' + id + '" name="' + f.name + '" value="' + esc(v) + '" maxlength="' + (f.max || 200) + '"' + dis + '>';
+    }
+    var help = f.help || (f.type === 'file' || f.type === 'image' ? 'Maks. 5 MB per file.' : '');
+    html += '<div class="field ' + (full ? 'full' : '') + '">' + label + input + (help ? '<span class="help">' + esc(help) + '</span>' : '') + '</div>';
+  });
+  html += '</form>';
+  var dlg = A.modal({
+    title: (isEdit ? 'Edit ' : 'Tambah ') + m.label, subtitle: isEdit ? rec[m.idField] : 'ID dibuat otomatis oleh sistem', size: 'lg', body: html, persistent: true,
+    footer: [{ label: 'Batal' }, { label: isEdit ? 'Simpan Perubahan' : 'Simpan', icon: 'check', cls: 'btn-primary', onClick: function (d2, btn) { save(d2, btn); } }]
+  });
+  // editor perbandingan penawaran
+  $all('[data-quotes]', dlg.el).forEach(function (box) {
+    var list = []; try { list = rec && rec[box.getAttribute('data-quotes')] ? JSON.parse(rec[box.getAttribute('data-quotes')]) : []; } catch (e) { list = []; }
+    function addRow(q) {
+      var row = document.createElement('div'); row.className = 'quotes-row';
+      row.innerHTML = '<input class="input" placeholder="Nama vendor" data-q="vendor" value="' + esc(q.vendor || '') + '"><input class="input" type="number" placeholder="Harga" data-q="price" value="' + esc(q.price || '') + '"><input class="input" placeholder="Catatan" data-q="note" value="' + esc(q.note || '') + '"><button type="button" class="btn btn-ghost btn-sm" aria-label="Hapus">' + icon('x') + '</button>';
+      $('button', row).addEventListener('click', function () { row.remove(); });
+      box.appendChild(row);
+    }
+    list.forEach(addRow);
+    $('[data-add-quote]', dlg.el).addEventListener('click', function () { addRow({}); });
+  });
+  function save(d2, btn) {
+    var data = {};
+    $all('[name]', d2.el).forEach(function (inp) { if (!inp.disabled) data[inp.name] = inp.value; });
+    $all('[data-quotes]', d2.el).forEach(function (box) {
+      data[box.getAttribute('data-quotes')] = $all('.quotes-row', box).map(function (row) { return { vendor: $('[data-q=vendor]', row).value, price: $('[data-q=price]', row).value, note: $('[data-q=note]', row).value }; }).filter(function (q) { return q.vendor.trim(); });
+    });
+    var missing = m.fields.filter(function (f) { return f.required && f.form !== false && f.type !== 'file' && f.type !== 'image' && !(isEdit && f.lockOnUpdate) && !String(data[f.name] || '').trim(); });
+    if (missing.length) { A.toast('Lengkapi: ' + missing.map(function (f) { return f.label; }).join(', '), 'error'); return; }
+    var removeDocs = $all('[data-remove-doc]', d2.el).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-remove-doc'); });
+    btn.disabled = true;
+    A.collectFiles(d2.el).then(function (files) {
+      var p = { module: key, data: data, files: files };
+      if (isEdit) { p.id = rec[m.idField]; p.removeDocs = removeDocs; }
+      return api(isEdit ? 'module.update' : 'module.create', p);
+    }).then(function (saved) {
+      A.toast(m.label + ' ' + saved[m.idField] + (isEdit ? ' diperbarui.' : ' berhasil disimpan.'), 'success');
+      d2.close();
+      afterChange(key);
+    }).catch(function (e) { if (e && e.error && !e.code) A.toast(e.error, 'error'); }).then(function () { btn.disabled = false; });
+  }
+}
+
+function afterChange(key) {
+  if (['OUTLET', 'ASSET_CATEGORY', 'BUDGET_CATEGORY', 'EXPENSE_CATEGORY', 'VENDOR', 'ASSET', 'BUDGET'].indexOf(key) > -1) refreshLookups();
+  if (listRefreshers[key]) listRefreshers[key]();
+  if (S.page === 'approvals' && listRefreshers.__approvals) listRefreshers.__approvals();
+  A.refreshNotifications();
+}
+
+/* ---------------- Aksi: arsip, status, approval, modul ---------------- */
+function archiveRecord(key, r, dlg) {
+  var m = mod(key);
+  A.confirmBox('Arsipkan data', 'Data ' + r[m.idField] + ' akan diarsipkan (tidak dihapus permanen) dan disembunyikan dari daftar aktif. Lanjutkan?', { input: 'Alasan pengarsipan', required: true, danger: true, okLabel: 'Arsipkan' })
+    .then(function (reason) { if (!reason) return; return api('module.archive', { module: key, id: r[m.idField], reason: reason }).then(function () { A.toast('Data diarsipkan.', 'success'); dlg.close(); afterChange(key); }); }).catch(function () {});
+}
+
+function statusModal(key, r, to, dlg) {
+  var m = mod(key), fileReq = (STATUS_FILES[key] || {})[to], noteReq = (NOTE_REQUIRED[key] || []).indexOf(to) > -1;
+  var html = '<p style="margin-top:0">Ubah status <b>' + esc(r[m.idField]) + '</b> dari ' + A.badge(r[m.statusField]) + ' menjadi ' + A.badge(to) + '.</p>' +
+    (fileReq ? '<div class="field"><label>' + esc(fileReq.label) + (r[fileReq.field] ? '' : ' <span class="req">*</span>') + '</label><input type="file" class="input" multiple data-field="' + fileReq.field + '" accept="image/*,.pdf"><span class="help">' + (r[fileReq.field] ? 'Sudah ada dokumen; unggah tambahan bila perlu.' : 'Wajib diunggah.') + '</span></div>' : '') +
+    '<div class="field"><label>Catatan' + (noteReq ? ' <span class="req">*</span>' : '') + '</label><textarea class="input" data-note maxlength="1000"></textarea></div>';
+  A.modal({ title: 'Ubah Status', size: 'sm', body: html, footer: [{ label: 'Batal' }, { label: 'Simpan Status', cls: 'btn-primary', onClick: function (d2, btn) {
+    var note = $('[data-note]', d2.el).value.trim();
+    if (noteReq && !note) return A.toast('Catatan wajib diisi.', 'error');
+    btn.disabled = true;
+    A.collectFiles(d2.el).then(function (files) {
+      return api('module.setStatus', { module: key, id: r[m.idField], status: to, note: note, files: Object.keys(files).length ? files : undefined });
+    }).then(function () { A.toast('Status diubah menjadi ' + to + '.', 'success'); d2.close(); dlg.close(); afterChange(key); })
+      .catch(function (e) { if (e && e.error && !e.code) A.toast(e.error, 'error'); }).then(function () { btn.disabled = false; });
+  } }] });
+}
+
+function submitApproval(key, r, dlg) {
+  var m = mod(key);
+  A.confirmBox('Ajukan Persetujuan', 'Pastikan data ' + r[m.idField] + ' sudah lengkap. Pengajuan akan diproses sesuai Approval Matrix dan tidak dapat diubah selama proses persetujuan.', { input: 'Catatan untuk approver (opsional)', okLabel: 'Kirim Pengajuan' })
+    .then(function (note) { if (!note) return; return api('approval.submit', { module: key, id: r[m.idField], note: note.trim() }).then(function (rec) { A.toast('Pengajuan dikirim. Status: ' + rec[m.statusField], 'success'); dlg.close(); afterChange(key); }); }).catch(function () {});
+}
+
+function decideModal(key, r, decision, dlg) {
+  var m = mod(key);
+  var titles = { APPROVE: 'Setujui Pengajuan', REJECT: 'Tolak Pengajuan', REVISION: 'Minta Revisi' };
+  var amountField = m.approval.amountField;
+  var current = r.APPROVED_AMOUNT !== '' && r.APPROVED_AMOUNT !== undefined && r.APPROVED_AMOUNT !== null ? r.APPROVED_AMOUNT : r[amountField];
+  var html = '<div class="detail-grid" style="margin-bottom:12px"><div><div class="d-label">Pengajuan</div><div class="d-value mono">' + esc(r[m.idField]) + '</div></div><div><div class="d-label">Nominal diajukan</div><div class="d-value">' + esc(A.rupiah(r[amountField])) + '</div></div></div>' +
+    (decision === 'APPROVE' && key === 'BUDGET' ? '<div class="field"><label>Nominal Disetujui</label><input class="input" type="number" data-amount value="' + esc(current) + '" min="1"><span class="help">Boleh dikurangi, tidak boleh melebihi ' + esc(A.rupiah(current)) + '.</span></div>' : '') +
+    '<div class="field"><label>Catatan' + (decision !== 'APPROVE' ? ' <span class="req">*</span>' : '') + '</label><textarea class="input" data-note maxlength="1000"></textarea></div>';
+  A.modal({ title: titles[decision], size: 'sm', body: html, footer: [{ label: 'Batal' }, { label: titles[decision], cls: decision === 'APPROVE' ? 'btn-success' : decision === 'REJECT' ? 'btn-danger' : 'btn-gold', onClick: function (d2, btn) {
+    var note = $('[data-note]', d2.el).value.trim();
+    if (decision !== 'APPROVE' && !note) return A.toast('Catatan wajib diisi.', 'error');
+    var amt = $('[data-amount]', d2.el);
+    btn.disabled = true;
+    api('approval.decide', { module: key, id: r[m.idField], decision: decision, note: note, approvedAmount: amt ? amt.value : undefined })
+      .then(function (rec) { A.toast('Keputusan tersimpan. Status: ' + rec[m.statusField], 'success'); d2.close(); dlg.close(); afterChange(key); })
+      .catch(function () {}).then(function () { btn.disabled = false; });
+  } }] });
+}
+
+function mutateModal(r, dlg) {
+  var html = '<div class="field"><label>Jenis Mutasi <span class="req">*</span></label><select class="input" data-type><option>Mutasi Lokasi</option><option>Ganti Penanggung Jawab</option><option>Perubahan Status</option><option>Penghapusan</option></select></div>' +
+    '<div class="field" data-w="loc"><label>Lokasi Tujuan <span class="req">*</span></label><select class="input" data-to-outlet>' + outletOptions('', '- Pilih -') + '</select><span class="help">Lokasi saat ini: ' + esc(labelOf(r.OUTLET_ID)) + '</span></div>' +
+    '<div class="field" data-w="pic"><label>Penanggung Jawab Baru</label><input class="input" data-to-pic maxlength="100" placeholder="Saat ini: ' + esc(r.PIC_NAME) + '"></div>' +
+    '<div class="field hidden" data-w="status"><label>Status Baru <span class="req">*</span></label><select class="input" data-to-status>' + ['Aktif', 'Digunakan', 'Dalam perbaikan', 'Rusak', 'Hilang'].map(function (s) { return '<option>' + s + '</option>'; }).join('') + '</select></div>' +
+    '<div class="field"><label>Tanggal <span class="req">*</span></label><input type="date" class="input" data-date value="' + A.todayStr() + '"></div>' +
+    '<div class="field"><label>Alasan / Keterangan <span class="req">*</span></label><textarea class="input" data-reason maxlength="1000"></textarea></div>' +
+    '<div class="field"><label>Dokumen Pendukung (BAST / berita acara)</label><input type="file" class="input" multiple data-field="DOCUMENTS" accept="image/*,.pdf"></div>' +
+    '<div class="alert warning hidden" data-w="dispose">' + icon('alert') + '<div>Penghapusan aset bersifat final: status aset menjadi "Dihapuskan" dan aset tidak dapat diubah lagi. Riwayat tetap tersimpan.</div></div>';
+  A.modal({ title: 'Mutasi Aset ' + r.ASSET_ID, size: 'sm', body: html, onOpen: function (d2) {
+    var sel = $('[data-type]', d2.el);
+    function sync() { var t = sel.value; $('[data-w=loc]', d2.el).classList.toggle('hidden', t !== 'Mutasi Lokasi'); $('[data-w=pic]', d2.el).classList.toggle('hidden', !(t === 'Mutasi Lokasi' || t === 'Ganti Penanggung Jawab')); $('[data-w=status]', d2.el).classList.toggle('hidden', t !== 'Perubahan Status'); $('[data-w=dispose]', d2.el).classList.toggle('hidden', t !== 'Penghapusan'); }
+    sel.addEventListener('change', sync); sync();
+  }, footer: [{ label: 'Batal' }, { label: 'Simpan Mutasi', cls: 'btn-primary', onClick: function (d2, btn) {
+    var p = { id: r.ASSET_ID, type: $('[data-type]', d2.el).value, toOutlet: $('[data-to-outlet]', d2.el).value, toPic: $('[data-to-pic]', d2.el).value, toStatus: $('[data-to-status]', d2.el).value, date: $('[data-date]', d2.el).value, reason: $('[data-reason]', d2.el).value };
+    var go = function () {
+      btn.disabled = true;
+      A.collectFiles(d2.el).then(function (files) { p.files = files; return api('asset.mutate', p); })
+        .then(function () { A.toast('Mutasi aset tersimpan.', 'success'); d2.close(); dlg.close(); afterChange('ASSET'); })
+        .catch(function (e) { if (e && e.error && !e.code) A.toast(e.error, 'error'); }).then(function () { btn.disabled = false; });
+    };
+    if (p.type === 'Penghapusan') A.confirmBox('Konfirmasi Penghapusan Aset', 'Yakin menghapuskan aset ' + r.ASSET_ID + '? Tindakan ini tidak dapat dibatalkan.', { danger: true, okLabel: 'Ya, hapuskan' }).then(function (ok) { if (ok) go(); });
+    else go();
+  } }] });
+}
+
+function progressModal(r, dlg) {
+  var html = '<div class="field"><label>Progress Pekerjaan (%)</label><input type="range" min="0" max="100" step="5" data-progress value="' + A.num(r.PROGRESS) + '"><span class="help" data-progress-label>' + A.num(r.PROGRESS) + '%</span></div>' +
+    '<div class="field"><label>Biaya Aktual</label><input class="input" type="number" min="0" data-cost value="' + esc(r.ACTUAL_COST) + '"></div>' +
+    '<div class="field"><label>Catatan Pekerjaan</label><textarea class="input" data-note maxlength="2000"></textarea></div>' +
+    '<div class="field"><label>Foto Hasil Perbaikan</label><input type="file" class="input" multiple accept="image/*" data-field="RESULT_PHOTO"></div>' +
+    '<div class="field"><label>Bukti Penyelesaian</label><input type="file" class="input" multiple accept="image/*,.pdf" data-field="COMPLETION_PROOF"><span class="help">Wajib untuk menyelesaikan tiket (bersama biaya aktual).</span></div>';
+  function send(d2, btn, complete) {
+    btn.disabled = true;
+    A.collectFiles(d2.el).then(function (files) {
+      return api('maintenance.progress', { id: r.TICKET_ID, progress: $('[data-progress]', d2.el).value, actualCost: $('[data-cost]', d2.el).value, note: $('[data-note]', d2.el).value, files: files, complete: complete });
+    }).then(function (rec) { A.toast(complete ? 'Tiket ' + rec.TICKET_ID + ' diselesaikan.' : 'Progress diperbarui.', 'success'); d2.close(); dlg.close(); afterChange('MAINTENANCE'); })
+      .catch(function (e) { if (e && e.error && !e.code) A.toast(e.error, 'error'); }).then(function () { btn.disabled = false; });
+  }
+  A.modal({ title: 'Update Progress ' + r.TICKET_ID, size: 'sm', body: html, onOpen: function (d2) { $('[data-progress]', d2.el).addEventListener('input', function () { $('[data-progress-label]', d2.el).textContent = this.value + '%'; }); },
+    footer: [{ label: 'Batal' }, { label: 'Simpan Progress', cls: 'btn-outline', onClick: function (d2, b) { send(d2, b, false); } }, { label: 'Selesaikan Tiket', cls: 'btn-success', icon: 'check', onClick: function (d2, b) { send(d2, b, true); } }] });
+}
+
+function receiveModal(r, dlg) {
+  var html = '<div class="field"><label>Nama Penerima <span class="req">*</span></label><input class="input" data-receiver maxlength="100"></div>' +
+    '<div class="field"><label>Tanggal Penerimaan <span class="req">*</span></label><input type="date" class="input" data-date value="' + A.todayStr() + '"></div>' +
+    '<div class="field"><label>Bukti Penerimaan Barang <span class="req">*</span></label><input type="file" class="input" multiple accept="image/*,.pdf" data-field="RECEIPT_PROOF"></div>' +
+    '<div class="field"><label>Bukti Pembayaran (opsional)</label><input type="file" class="input" multiple accept="image/*,.pdf" data-field="PAYMENT_PROOF"></div>';
+  A.modal({ title: 'Penerimaan Barang ' + r.PROCUREMENT_ID, size: 'sm', body: html, footer: [{ label: 'Batal' }, { label: 'Simpan Penerimaan', cls: 'btn-primary', onClick: function (d2, btn) {
+    btn.disabled = true;
+    A.collectFiles(d2.el).then(function (files) { return api('procurement.receive', { id: r.PROCUREMENT_ID, receiverName: $('[data-receiver]', d2.el).value, receivedDate: $('[data-date]', d2.el).value, files: files }); })
+      .then(function () { A.toast('Penerimaan barang tercatat.', 'success'); d2.close(); dlg.close(); afterChange('PROCUREMENT'); })
+      .catch(function (e) { if (e && e.error && !e.code) A.toast(e.error, 'error'); }).then(function () { btn.disabled = false; });
+  } }] });
+}
+
+function evaluateModal(r, dlg) {
+  var crit = [['quality', 'Kualitas pekerjaan/produk'], ['timeliness', 'Ketepatan waktu'], ['price', 'Kewajaran harga'], ['service', 'Layanan & komunikasi']];
+  var html = crit.map(function (c) { return '<div class="field"><label>' + c[1] + ' (1-5) <span class="req">*</span></label><select class="input" data-score="' + c[0] + '">' + [5, 4, 3, 2, 1].map(function (n) { return '<option>' + n + '</option>'; }).join('') + '</select></div>'; }).join('') +
+    '<div class="field"><label>Tanggal</label><input type="date" class="input" data-date value="' + A.todayStr() + '"></div><div class="field"><label>Referensi (ID tiket/procurement)</label><input class="input" data-ref maxlength="40"></div><div class="field"><label>Catatan</label><textarea class="input" data-note maxlength="1000"></textarea></div>';
+  A.modal({ title: 'Evaluasi ' + r.VENDOR_NAME, size: 'sm', body: html, footer: [{ label: 'Batal' }, { label: 'Simpan Evaluasi', cls: 'btn-primary', onClick: function (d2) {
+    var p = { id: r.VENDOR_ID, date: $('[data-date]', d2.el).value, refId: $('[data-ref]', d2.el).value, note: $('[data-note]', d2.el).value };
+    crit.forEach(function (c) { p[c[0]] = $('[data-score=' + c[0] + ']', d2.el).value; });
+    api('vendor.evaluate', p).then(function () { A.toast('Evaluasi vendor tersimpan.', 'success'); d2.close(); dlg.close(); openDetail('VENDOR', r.VENDOR_ID); }).catch(function () {});
+  } }] });
+}
+
+function openExpenseReport() {
+  var y = new Date().getFullYear();
+  var html = '<div class="toolbar" style="padding:0 0 12px;border:0"><input type="date" class="input" data-from value="' + y + '-01-01"><input type="date" class="input" data-to value="' + y + '-12-31"><select class="input" data-outlet>' + outletOptions('') + '</select>' +
+    '<select class="input" data-cat><option value="">Semua Kategori</option>' + (lookups().expenseCategory || []).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + '</option>'; }).join('') + '</select><button class="btn btn-primary btn-sm" data-run>Tampilkan</button></div><div data-out></div>';
+  A.modal({ title: 'Laporan Biaya Operasional', size: 'lg', body: html, onOpen: function (d2) {
+    function run() {
+      api('expense.report', { dateFrom: $('[data-from]', d2.el).value, dateTo: $('[data-to]', d2.el).value, outlet: $('[data-outlet]', d2.el).value, category: $('[data-cat]', d2.el).value }).then(function (r) {
+        function tbl(title, obj, keyLabel) {
+          var rows = Object.keys(obj).sort().map(function (k) { return { k: k, v: obj[k] }; });
+          return '<div class="section-title">' + esc(title) + '</div>' + (rows.length ? '<table class="data static" style="min-width:0"><thead><tr><th>' + keyLabel + '</th><th class="num">Total</th></tr></thead><tbody>' + rows.map(function (x) { return '<tr><td>' + esc(x.k) + '</td><td class="num">' + esc(A.rupiah(x.v)) + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="muted small">Tidak ada data.</div>');
+        }
+        $('[data-out]', d2.el).innerHTML = '<div class="summary-strip" style="border-radius:10px">Total biaya: <b>' + esc(A.rupiah(r.total)) + '</b> &middot; ' + r.count + ' transaksi</div>' +
+          '<div class="grid-3" style="margin-top:6px"><div>' + tbl('Per Periode (bulan)', r.byMonth, 'Bulan') + '</div><div>' + tbl('Per Kategori', r.byCategory, 'Kategori') + '</div><div>' + tbl('Per Cabang', r.byOutlet, 'Lokasi') + '</div></div>';
+      }).catch(function () {});
+    }
+    $('[data-run]', d2.el).addEventListener('click', run); run();
+  } });
+}
+
+/* =====================================================================
+ * PERSETUJUAN
+ * ===================================================================== */
+A.VIEWS.approvals = function (el) {
+  A.setTitle('Persetujuan');
+  el.innerHTML = '<div class="card"><div class="card-head"><div><h3>' + icon('approve') + ' Menunggu Keputusan Anda</h3><div class="sub">Sesuai tahap Approval Matrix dan kewenangan role Anda (' + esc(S.user.ROLE) + (can('approval.finance') ? ' + FINANCE' : '') + ')</div></div><button class="btn btn-outline btn-sm" data-r>' + icon('refresh') + 'Muat Ulang</button></div><div class="table-wrap" data-t></div></div>';
+  function load() {
+    $('[data-t]', el).innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+    api('approval.pending', {}, { silent: true }).then(function (list) {
+      if (!list.length) { $('[data-t]', el).innerHTML = emptyState('Tidak ada pengajuan yang menunggu keputusan Anda.', 'approve'); return; }
+      $('[data-t]', el).innerHTML = '<table class="data"><thead><tr><th>ID</th><th>Modul</th><th>Judul</th><th>Lokasi</th><th class="num">Nominal</th><th>Tahap</th><th>Diajukan</th><th></th></tr></thead><tbody>' +
+        list.map(function (a) {
+          return '<tr data-open="' + esc(a.module) + '|' + esc(a.id) + '"><td class="mono">' + esc(a.id) + '</td><td>' + esc(a.moduleLabel) + '</td><td>' + esc(a.title || '-') + '</td><td>' + esc(a.outletId ? labelOf(a.outletId) : '-') + '</td><td class="num">' + esc(A.rupiah(a.amount)) + '</td>' +
+            '<td>' + A.badge(a.status) + ' <span class="small muted">' + a.stepNo + '/' + a.totalSteps + '</span></td><td>' + esc(A.fmtDate(a.submittedAt)) + '</td><td>' + (a.ownSubmission ? '<span class="small muted">Milik Anda</span>' : '<button class="btn btn-primary btn-sm">Tinjau</button>') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      $all('[data-open]', el).forEach(function (tr) { tr.addEventListener('click', function () { var p = tr.getAttribute('data-open').split('|'); openDetail(p[0], p[1]); }); });
+    }).catch(function () {});
+  }
+  listRefreshers.__approvals = load;
+  $('[data-r]', el).addEventListener('click', load);
+  load();
+};
+
+/* =====================================================================
+ * MASTER DATA
+ * ===================================================================== */
+A.VIEWS.master = function (el) {
+  A.setTitle('Master Data');
+  var tabs = [['OUTLET', 'Outlet / Lokasi'], ['ASSET_CATEGORY', 'Kategori Aset'], ['BUDGET_CATEGORY', 'Kategori Anggaran'], ['EXPENSE_CATEGORY', 'Kategori Biaya'], ['APPROVAL_MATRIX', 'Approval Matrix']].filter(function (t) { return mod(t[0]); });
+  el.innerHTML = '<div class="card" style="margin-bottom:14px"><div class="tabs">' + tabs.map(function (t, i) { return '<button class="tab ' + (i ? '' : 'active') + '" data-tab="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div></div><div data-tab-body></div>';
+  function show(key) {
+    $all('.tab', el).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === key); });
+    var body = $('[data-tab-body]', el);
+    body.innerHTML = key === 'APPROVAL_MATRIX' ? '<div class="alert info">' + icon('approve') + '<div>Approval Matrix menentukan urutan persetujuan berdasarkan <b>modul, kategori, dan nominal</b>. Aturan aktif dengan prioritas terkecil yang cocok akan dipakai. Tahap: FINANCE (pengguna dengan izin approval.finance), HR, COO, GA; isi NONE bila tanpa persetujuan. Pengaju tidak pernah dapat menyetujui pengajuannya sendiri.</div></div><div></div>' : '<div></div>';
+    moduleList(body.lastElementChild, key);
+  }
+  $all('.tab', el).forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-tab')); }); });
+  if (tabs.length) show(tabs[0][0]);
+};
+
+/* =====================================================================
+ * USER & ACCOUNT MANAGEMENT (GA)
+ * ===================================================================== */
+A.VIEWS.users = function (el) {
+  A.setTitle('User & Account Management');
+  el.innerHTML = '<div class="card" style="margin-bottom:14px"><div class="tabs"><button class="tab active" data-tab="users">Pengguna</button><button class="tab" data-tab="perm">Hak Akses per Role</button><button class="tab" data-tab="settings">Pengaturan & Backup</button></div></div><div data-body></div>';
+  var tabsFn = { users: usersTab, perm: permTab, settings: settingsTab };
+  $all('.tab', el).forEach(function (b) { b.addEventListener('click', function () { $all('.tab', el).forEach(function (x) { x.classList.toggle('active', x === b); }); tabsFn[b.getAttribute('data-tab')]($('[data-body]', el)); }); });
+  usersTab($('[data-body]', el));
+};
+
+function usersTab(box) {
+  var st = { search: '', role: '', status: '' };
+  box.innerHTML = '<div class="card"><div class="card-head"><div><h3>' + icon('users') + ' Akun Pengguna</h3><div class="sub">Hanya GA yang dapat membuat & mengelola akun. Semua aktivitas tercatat di Audit Log.</div></div>' +
+    (can('users.create') ? '<button class="btn btn-primary btn-sm" data-add>' + icon('plus') + 'Buat Akun</button>' : '') + '</div>' +
+    '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" data-search placeholder="Cari nama, username, email"></div><select class="input" data-role><option value="">Semua Role</option><option>COO</option><option>HR</option><option>ADMIN</option><option>GA</option></select>' +
+    '<select class="input" data-status><option value="">Semua Status</option><option>Active</option><option>Inactive</option><option>Locked</option></select></div><div class="table-wrap" data-t></div></div>';
+  function load() {
+    api('users.list', st, { silent: true }).then(function (list) {
+      $('[data-t]', box).innerHTML = list.length ? '<table class="data static"><thead><tr><th>ID</th><th>Username</th><th>Nama</th><th>Role</th><th>Status</th><th>Login Terakhir</th><th>Izin Tambahan</th><th>Aksi</th></tr></thead><tbody>' + list.map(function (u) {
+        return '<tr><td class="mono">' + esc(u.USER_ID) + '</td><td><b>' + esc(u.USERNAME) + '</b>' + (u.MUST_CHANGE_PASSWORD ? '<div class="small muted">wajib ganti password</div>' : '') + '</td><td>' + esc(u.FULL_NAME) + '<div class="small muted">' + esc(u.EMAIL || '') + '</div></td><td><span class="role-badge">' + esc(u.ROLE) + '</span></td><td>' + A.badge(u.STATUS) + '</td><td>' + esc(A.fmtDate(u.LAST_LOGIN)) + '</td><td class="small">' + esc(u.EXTRA_PERMISSIONS || '-') + '</td>' +
+          '<td><div class="row-actions">' + (can('users.update') ? '<button class="btn btn-outline btn-sm" data-edit="' + esc(u.USER_ID) + '">Edit</button><button class="btn btn-outline btn-sm" data-reset="' + esc(u.USER_ID) + '">Reset PW</button>' +
+          (u.STATUS === 'Active' ? '<button class="btn btn-outline btn-sm" data-status-set="' + esc(u.USER_ID) + '|Inactive">Nonaktifkan</button>' : '<button class="btn btn-outline btn-sm" data-status-set="' + esc(u.USER_ID) + '|Active">' + (u.STATUS === 'Locked' ? 'Buka Kunci' : 'Aktifkan') + '</button>') : '') +
+          '<button class="btn btn-ghost btn-sm" data-act="' + esc(u.USER_ID) + '">Aktivitas</button></div></td></tr>';
+      }).join('') + '</tbody></table>' : emptyState('Tidak ada pengguna.', 'users');
+      var byId = {}; list.forEach(function (u) { byId[u.USER_ID] = u; });
+      $all('[data-edit]', box).forEach(function (b) { b.addEventListener('click', function () { userForm(byId[b.getAttribute('data-edit')], load); }); });
+      $all('[data-reset]', box).forEach(function (b) { b.addEventListener('click', function () {
+        var u = byId[b.getAttribute('data-reset')];
+        A.confirmBox('Reset Password', 'Buat password sementara baru untuk ' + u.USERNAME + '? Pengguna wajib menggantinya saat login berikutnya.', { okLabel: 'Reset' }).then(function (ok) {
+          if (ok) api('users.resetPassword', { USER_ID: u.USER_ID }).then(function (r) { showTempPassword(r.user, r.tempPassword); load(); });
+        });
+      }); });
+      $all('[data-status-set]', box).forEach(function (b) { b.addEventListener('click', function () {
+        var p = b.getAttribute('data-status-set').split('|'), u = byId[p[0]];
+        A.confirmBox(p[1] === 'Active' ? 'Aktifkan Akun' : 'Nonaktifkan Akun', (p[1] === 'Active' ? 'Aktifkan' : 'Nonaktifkan') + ' akun ' + u.USERNAME + '?', { input: 'Alasan', required: p[1] !== 'Active', danger: p[1] !== 'Active' }).then(function (reason) {
+          if (reason) api('users.setStatus', { USER_ID: u.USER_ID, STATUS: p[1], reason: reason }).then(function () { A.toast('Status akun diperbarui.', 'success'); load(); });
+        });
+      }); });
+      $all('[data-act]', box).forEach(function (b) { b.addEventListener('click', function () { userActivity(b.getAttribute('data-act')); }); });
+    }).catch(function () {});
+  }
+  $('[data-search]', box).addEventListener('input', A.debounce(function () { st.search = this.value; load(); }, 300));
+  $('[data-role]', box).addEventListener('change', function () { st.role = this.value; load(); });
+  $('[data-status]', box).addEventListener('change', function () { st.status = this.value; load(); });
+  if ($('[data-add]', box)) $('[data-add]', box).addEventListener('click', function () { userForm(null, load); });
+  load();
+}
+
+function userForm(u, onDone) {
+  var isEdit = !!u;
+  api('perm.get', {}, { silent: true }).then(function (pm) {
+    var extra = String(u && u.EXTRA_PERMISSIONS || '').split(',').filter(Boolean);
+    var extraOpts = pm.special.map(function (s) { return [s.key, s.label]; });
+    pm.modules.forEach(function (mm) { ['create', 'update', 'archive', 'approve', 'export'].forEach(function (a) { extraOpts.push([mm.key + '.' + a, mm.label + ': ' + a]); }); });
+    var html = '<div class="form-grid">' +
+      '<div class="field"><label>Username <span class="req">*</span></label><input class="input" data-k="USERNAME" value="' + esc(u ? u.USERNAME : '') + '"' + (isEdit ? ' disabled' : '') + ' autocapitalize="none"><span class="help">4-40 karakter: huruf kecil, angka, titik, garis bawah, strip.</span></div>' +
+      '<div class="field"><label>Nama Lengkap <span class="req">*</span></label><input class="input" data-k="FULL_NAME" value="' + esc(u ? u.FULL_NAME : '') + '" maxlength="100"></div>' +
+      '<div class="field"><label>Role <span class="req">*</span></label><select class="input" data-k="ROLE">' + pm.roles.map(function (r) { return '<option' + (u && u.ROLE === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>Lokasi / Outlet</label><select class="input" data-k="OUTLET_ID">' + outletOptions(u ? u.OUTLET_ID : '', '- Tidak ditentukan -') + '</select></div>' +
+      '<div class="field"><label>Email</label><input class="input" type="email" data-k="EMAIL" value="' + esc(u ? u.EMAIL : '') + '"></div>' +
+      '<div class="field"><label>Telepon</label><input class="input" data-k="PHONE" value="' + esc(u ? u.PHONE : '') + '"></div>' +
+      '<div class="field full"><label>Izin Tambahan Eksplisit</label><select class="input" data-k="EXTRA_PERMISSIONS" multiple size="7">' + extraOpts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (extra.indexOf(o[0]) > -1 ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' +
+      '<span class="help">Tahan Ctrl/Cmd untuk memilih lebih dari satu. Contoh: beri "approval.finance" kepada petugas Finance agar dapat memproses tahap FINANCE.</span></div></div>';
+    A.modal({ title: isEdit ? 'Edit Akun ' + u.USERNAME : 'Buat Akun Baru', size: 'lg', body: html, persistent: true, footer: [{ label: 'Batal' }, { label: isEdit ? 'Simpan' : 'Buat Akun', cls: 'btn-primary', onClick: function (d2, btn) {
+      var p = {};
+      $all('[data-k]', d2.el).forEach(function (i) { p[i.getAttribute('data-k')] = i.multiple ? Array.prototype.slice.call(i.selectedOptions).map(function (o) { return o.value; }) : i.value; });
+      if (isEdit) p.USER_ID = u.USER_ID;
+      btn.disabled = true;
+      api(isEdit ? 'users.update' : 'users.create', p).then(function (r) {
+        d2.close();
+        if (isEdit) A.toast('Akun diperbarui.', 'success'); else showTempPassword(r.user, r.tempPassword);
+        onDone();
+      }).catch(function () {}).then(function () { btn.disabled = false; });
+    } }] });
+  }).catch(function () {});
+}
+
+function showTempPassword(u, pw) {
+  A.modal({ title: 'Password Sementara', size: 'sm', persistent: true,
+    body: '<p style="margin-top:0">Akun <b>' + esc(u.USERNAME) + '</b> (' + esc(u.ROLE) + '). Sampaikan password sementara ini secara aman kepada pengguna. Password <b>hanya ditampilkan sekali</b> dan wajib diganti saat login pertama.</p><div class="temp-pass">' + esc(pw) + '</div>',
+    footer: [{ label: 'Salin', icon: 'file', onClick: function () { if (navigator.clipboard) navigator.clipboard.writeText(pw).then(function () { A.toast('Disalin.', 'success'); }); } }, { label: 'Selesai', cls: 'btn-primary' }] });
+}
+
+function userActivity(id) {
+  api('users.activity', { USER_ID: id }).then(function (d) {
+    A.modal({ title: 'Aktivitas Akun ' + d.user.USERNAME, subtitle: d.user.USER_ID, size: 'lg',
+      body: '<div class="detail-grid" style="margin-bottom:12px"><div><div class="d-label">Login terakhir</div><div class="d-value">' + esc(A.fmtDate(d.lastLogin)) + '</div></div><div><div class="d-label">Password terakhir diganti</div><div class="d-value">' + esc(A.fmtDate(d.passwordChangedAt)) + '</div></div></div>' +
+        (d.logs.length ? '<div class="table-wrap"><table class="data static"><thead><tr><th>Waktu</th><th>Aksi</th><th>Oleh</th><th>Detail</th></tr></thead><tbody>' + d.logs.map(function (l) { return '<tr><td>' + esc(A.fmtDate(l.TIMESTAMP)) + '</td><td><b>' + esc(l.ACTION) + '</b></td><td>' + esc(l.USERNAME) + '</td><td class="small">' + esc(prettyDetail(l.DETAIL)).slice(0, 300) + '</td></tr>'; }).join('') + '</tbody></table></div>' : emptyState('Belum ada aktivitas.', 'activity')) });
+  }).catch(function () {});
+}
+
+function permTab(box) {
+  box.innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+  api('perm.get', {}, { silent: true }).then(function (pm) {
+    var labels = { view: 'Lihat', create: 'Tambah', update: 'Ubah', archive: 'Arsip', approve: 'Approve', export: 'Ekspor' };
+    var html = '<div class="card"><div class="card-head"><div><h3>' + icon('shield') + ' Matriks Hak Akses per Modul</h3><div class="sub">Diperiksa di server pada setiap permintaan. "Approve" hanya berlaku pada tahap Approval Matrix yang sesuai role.</div></div>' +
+      (can('users.update') ? '<div class="row-actions"><button class="btn btn-outline btn-sm" data-default>Kembalikan Default</button><button class="btn btn-primary btn-sm" data-save>Simpan Hak Akses</button></div>' : '') + '</div>';
+    pm.roles.forEach(function (role) {
+      html += '<div class="section-title" style="margin:18px 18px 8px"><span class="role-badge">' + role + '</span></div><div class="table-wrap"><table class="data static perm-table"><thead><tr><th>Modul</th>' + pm.actions.map(function (a) { return '<th>' + labels[a] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        pm.modules.map(function (mm) {
+          return '<tr><td>' + esc(mm.label) + '</td>' + pm.actions.map(function (a) {
+            var on = (pm.matrix[role][mm.key] || []).indexOf(a) > -1, lock = role === 'GA' && mm.key === 'users';
+            return '<td><input type="checkbox" data-role="' + role + '" data-mod="' + mm.key + '" data-a="' + a + '"' + (on ? ' checked' : '') + (lock || !can('users.update') ? ' disabled' : '') + ' aria-label="' + role + ' ' + mm.label + ' ' + labels[a] + '"></td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+    });
+    box.innerHTML = html + '<div style="height:14px"></div></div>';
+    function collect() {
+      var mtx = {};
+      pm.roles.forEach(function (r) { mtx[r] = {}; pm.modules.forEach(function (mm) { mtx[r][mm.key] = []; }); });
+      $all('input[data-role]', box).forEach(function (c) { if (c.checked) mtx[c.getAttribute('data-role')][c.getAttribute('data-mod')].push(c.getAttribute('data-a')); });
+      return mtx;
+    }
+    if ($('[data-save]', box)) $('[data-save]', box).addEventListener('click', function () {
+      A.confirmBox('Simpan Hak Akses', 'Perubahan hak akses langsung berlaku untuk semua pengguna pada permintaan berikutnya. Lanjutkan?').then(function (ok) {
+        if (ok) api('perm.save', { matrix: collect() }).then(function () { A.toast('Hak akses disimpan.', 'success'); });
+      });
+    });
+    if ($('[data-default]', box)) $('[data-default]', box).addEventListener('click', function () {
+      A.confirmBox('Kembalikan Default', 'Kembalikan matriks hak akses ke pengaturan default sistem?').then(function (ok) {
+        if (ok) api('perm.save', { matrix: pm.defaults }).then(function () { A.toast('Hak akses dikembalikan ke default.', 'success'); permTab(box); });
+      });
+    });
+  }).catch(function () {});
+}
+
+function settingsTab(box) {
+  box.innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+  api('system.settings', {}, { silent: true }).then(function (list) {
+    box.innerHTML = '<div class="grid-2"><div class="card"><div class="card-head"><h3>' + icon('sliders') + ' Pengaturan Sistem</h3></div><div class="card-body">' + list.map(function (s) {
+      return '<div class="field"><label>' + esc(s.SETTING_KEY) + '</label><div style="display:flex;gap:8px"><input class="input" data-key="' + esc(s.SETTING_KEY) + '" value="' + esc(s.SETTING_VALUE) + '"' + (can('users.update') ? '' : ' disabled') + '>' + (can('users.update') ? '<button class="btn btn-outline btn-sm" data-save="' + esc(s.SETTING_KEY) + '">Simpan</button>' : '') + '</div><span class="help">' + esc(s.DESCRIPTION) + '</span></div>';
+    }).join('') + '</div></div>' +
+      '<div class="card"><div class="card-head"><h3>' + icon('database') + ' Backup Database</h3></div><div class="card-body"><p class="muted" style="margin-top:0;line-height:1.55">Backup otomatis berjalan setiap hari (trigger harian) ke folder Google Drive BACKUP_FOLDER_ID. Anda juga dapat membuat backup sekarang. Riwayat backup tercatat di Sync Log.</p>' +
+      (can('users.update') ? '<button class="btn btn-gold" data-backup>' + icon('download') + 'Backup Sekarang</button>' : '') + '</div></div></div>';
+    $all('[data-save]', box).forEach(function (b) { b.addEventListener('click', function () {
+      var k = b.getAttribute('data-save');
+      api('system.saveSetting', { key: k, value: $('[data-key="' + k + '"]', box).value }).then(function () { A.toast('Pengaturan ' + k + ' disimpan.', 'success'); });
+    }); });
+    if ($('[data-backup]', box)) $('[data-backup]', box).addEventListener('click', function () { api('system.backup').then(function (r) { A.toast('Backup dibuat: ' + r.name, 'success'); }); });
+  }).catch(function () {});
+}
+
+/* =====================================================================
+ * MONITORING & REPORTING
+ * ===================================================================== */
+A.VIEWS.reports = function (el) {
+  A.setTitle('Monitoring & Reporting');
+  el.innerHTML = '<div class="card" style="margin-bottom:14px"><div class="tabs"><button class="tab active" data-tab="mon">Monitoring</button><button class="tab" data-tab="rep">Laporan & Ekspor</button></div></div><div data-body></div>';
+  $all('.tab', el).forEach(function (b) { b.addEventListener('click', function () { $all('.tab', el).forEach(function (x) { x.classList.toggle('active', x === b); }); (b.getAttribute('data-tab') === 'mon' ? monitoringTab : reportTab)($('[data-body]', el)); }); });
+  monitoringTab($('[data-body]', el));
+};
+
+function monitoringTab(box) {
+  box.innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+  api('report.monitoring', {}, { silent: true }).then(function (d) {
+    function card(title, ic, inner, count) { return '<div class="card"><div class="card-head"><h3>' + icon(ic) + ' ' + esc(title) + '</h3><span class="badge b-neutral">' + count + '</span></div><div class="card-body" style="padding:0">' + inner + '</div></div>'; }
+    function table(cols, rows, moduleKey) {
+      if (!rows || !rows.length) return emptyState('Tidak ada data.', 'check');
+      return '<div class="table-wrap"><table class="data" style="min-width:560px"><thead><tr>' + cols.map(function (c) { return '<th class="' + (c[2] === 'rp' ? 'num' : '') + '">' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) {
+        return '<tr ' + (moduleKey ? 'data-open="' + moduleKey + '|' + esc(r.id) + '"' : '') + '>' + cols.map(function (c) {
+          var v = r[c[0]];
+          if (c[2] === 'rp') return '<td class="num">' + esc(A.rupiah(v)) + '</td>';
+          if (c[2] === 'badge') return '<td>' + A.badge(v) + '</td>';
+          if (c[2] === 'label') return '<td>' + esc(labelOf(v)) + '</td>';
+          if (c[2] === 'id') return '<td class="mono">' + esc(v) + '</td>';
+          if (c[2] === 'date') return '<td>' + esc(A.fmtDate(v)) + (r.overdue ? ' <span class="badge b-danger">Terlambat</span>' : '') + '</td>';
+          if (c[2] === 'pct') { var p = A.num(v); return '<td style="min-width:160px"><div style="display:flex;align-items:center;gap:8px"><div class="progress ' + (p > 100 ? 'over' : p >= 90 ? 'warn' : '') + '" style="flex:1"><div style="width:' + Math.min(100, p) + '%"></div></div><span class="small">' + p + '%</span></div></td>'; }
+          if (c[2] === 'progress') return '<td style="min-width:130px">' + progressBar(v) + '</td>';
+          return '<td>' + esc(v) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+    var html = '';
+    if (d.approvals) html += card('Pengajuan Dalam Proses Persetujuan', 'approve', table([['id', 'ID', 'id'], ['module', 'Modul'], ['title', 'Judul'], ['amount', 'Nominal', 'rp'], ['step', 'Tahap'], ['status', 'Status', 'badge']], d.approvals), d.approvals.length) + '<div style="height:16px"></div>';
+    html += '<div class="grid-2">';
+    if (d.maintenance) html += card('Pekerjaan Maintenance Berjalan', 'tool', table([['id', 'Tiket', 'id'], ['outlet', 'Lokasi', 'label'], ['priority', 'Prioritas', 'badge'], ['status', 'Status', 'badge'], ['progress', 'Progress', 'progress'], ['scheduled', 'Jadwal', 'date']], d.maintenance, 'MAINTENANCE'), d.maintenance.length);
+    if (d.procurement) html += card('Procurement Berjalan', 'cart', table([['id', 'ID', 'id'], ['item', 'Barang/Jasa'], ['total', 'Nilai', 'rp'], ['status', 'Status', 'badge']], d.procurement, 'PROCUREMENT'), d.procurement.length);
+    html += '</div>';
+    if (d.budgets) html += card('Monitoring Penggunaan Anggaran', 'wallet', table([['id', 'ID', 'id'], ['title', 'Judul'], ['outlet', 'Lokasi', 'label'], ['approved', 'Disetujui', 'rp'], ['realized', 'Realisasi', 'rp'], ['remaining', 'Sisa', 'rp'], ['percent', 'Pemakaian', 'pct']], d.budgets, 'BUDGET'), d.budgets.length) + '<div style="height:16px"></div>';
+    if (d.requests) html += card('Permintaan GA Aktif', 'inbox', table([['id', 'ID', 'id'], ['outlet', 'Lokasi', 'label'], ['title', 'Judul'], ['priority', 'Prioritas', 'badge'], ['status', 'Status', 'badge'], ['needed', 'Dibutuhkan', 'date']], d.requests, 'REQUEST'), d.requests.length);
+    box.innerHTML = html;
+    $all('[data-open]', box).forEach(function (tr) { tr.addEventListener('click', function () { var p = tr.getAttribute('data-open').split('|'); if (mod(p[0])) openDetail(p[0], p[1]); }); });
+  }).catch(function () {});
+}
+
+function reportTab(box) {
+  var y = new Date().getFullYear();
+  var types = [['budget', 'Laporan Anggaran & Realisasi', 'budget'], ['expense', 'Laporan Biaya Operasional', 'expense'], ['asset', 'Laporan Aset', 'asset'], ['maintenance', 'Laporan Maintenance', 'maintenance'], ['procurement', 'Laporan Procurement', 'procurement'], ['request', 'Laporan Permintaan GA', 'request'], ['outlet', 'Laporan Ringkasan per Cabang', null]]
+    .filter(function (t) { return !t[2] || can(t[2] + '.view'); });
+  box.innerHTML = '<div class="card"><div class="card-head"><h3>' + icon('file') + ' Buat Laporan</h3></div><div class="toolbar">' +
+    '<select class="input" data-type>' + types.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select>' +
+    '<select class="input" data-period><option value="year">Tahunan</option><option value="month">Bulanan</option></select><select class="input" data-year>' + yearOptions(y) + '</select>' +
+    '<select class="input hidden" data-month>' + A.MONTHS_FULL.map(function (mn, i) { var v = String(i + 1).padStart(2, '0'); return '<option value="' + v + '"' + (i === new Date().getMonth() ? ' selected' : '') + '>' + mn + '</option>'; }).join('') + '</select>' +
+    '<select class="input" data-scope><option value="ALL">HO & Seluruh Cabang</option><option value="HO">Head Office</option><option value="CABANG">Seluruh Cabang</option></select>' +
+    '<select class="input" data-outlet>' + outletOptions('', 'Semua Outlet') + '</select>' +
+    '<button class="btn btn-primary btn-sm" data-run>' + icon('chart') + 'Tampilkan</button></div><div data-out>' + emptyState('Pilih jenis laporan dan periode, lalu klik Tampilkan.', 'file') + '</div></div>';
+  $('[data-period]', box).addEventListener('change', function () { $('[data-month]', box).classList.toggle('hidden', this.value !== 'month'); });
+  $('[data-run]', box).addEventListener('click', function () {
+    var p = { type: $('[data-type]', box).value, year: $('[data-year]', box).value, month: $('[data-period]', box).value === 'month' ? $('[data-month]', box).value : '', scope: $('[data-scope]', box).value, outlet: $('[data-outlet]', box).value };
+    api('report.generate', p).then(function (rep) {
+      var cols = rep.columns;
+      var exp = can('report.export');
+      $('[data-out]', box).innerHTML = '<div class="summary-strip"><span><b>' + esc(rep.title) + '</b></span><span>Periode: <b>' + esc(rep.period) + '</b></span><span>Cakupan: <b>' + esc(rep.scope) + '</b></span><span>' + rep.rows.length + ' baris</span><span class="grow"></span>' +
+        (exp ? '<button class="btn btn-outline btn-sm" data-xls>' + icon('download') + 'Excel</button><button class="btn btn-gold btn-sm" data-pdf>' + icon('download') + 'PDF</button>' : '') + '</div>' +
+        (rep.rows.length ? '<div class="table-wrap"><table class="data static"><thead><tr>' + cols.map(function (c) { return '<th class="' + (c.type === 'currency' || c.type === 'number' ? 'num' : '') + '">' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+          rep.rows.map(function (r) { return '<tr>' + cols.map(function (c) { var v = r[c.key]; if (c.type === 'currency') return '<td class="num">' + esc(A.rupiah(v)) + '</td>'; if (c.type === 'number') return '<td class="num">' + esc(v === '' ? '-' : A.fmtNum(v)) + '</td>'; if (c.type === 'date') return '<td>' + esc(A.fmtDate(v)) + '</td>'; if (isBadgeField(c.key)) return '<td>' + A.badge(v) + '</td>'; return '<td>' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') +
+          '</tbody>' + (Object.keys(rep.totals).length ? '<tfoot><tr>' + cols.map(function (c, i) { var t = rep.totals[c.key]; return '<th class="' + (t !== undefined ? 'num' : '') + '">' + (i === 0 ? 'TOTAL' : t === undefined ? '' : esc(c.type === 'currency' ? A.rupiah(t) : A.fmtNum(t))) + '</th>'; }).join('') + '</tr></tfoot>' : '') + '</table></div>' : emptyState('Tidak ada data untuk periode/cakupan ini.', 'file'));
+      if ($('[data-xls]', box)) $('[data-xls]', box).addEventListener('click', function () { A.exportExcel(rep); });
+      if ($('[data-pdf]', box)) $('[data-pdf]', box).addEventListener('click', function () { A.exportPdf(rep); });
+    }).catch(function () {});
+  });
+}
+
+/* =====================================================================
+ * AUDIT LOG, ERROR LOG, SYNC LOG
+ * ===================================================================== */
+A.VIEWS.audit = function (el) {
+  A.setTitle('Audit Log & System Log');
+  el.innerHTML = '<div class="card" style="margin-bottom:14px"><div class="tabs"><button class="tab active" data-tab="audit.list">Audit Log</button><button class="tab" data-tab="errorlog.list">Error Log</button><button class="tab" data-tab="synclog.list">Sync Log</button></div></div><div data-body></div>';
+  $all('.tab', el).forEach(function (b) { b.addEventListener('click', function () { $all('.tab', el).forEach(function (x) { x.classList.toggle('active', x === b); }); logTab($('[data-body]', el), b.getAttribute('data-tab')); }); });
+  logTab($('[data-body]', el), 'audit.list');
+};
+
+function logTab(box, action) {
+  var conf = {
+    'audit.list': { title: 'Audit Log', cols: [['TIMESTAMP', 'Waktu', 'date'], ['USERNAME', 'Pengguna'], ['ROLE', 'Role'], ['ACTION', 'Aksi', 'b'], ['MODULE', 'Modul'], ['REF_ID', 'Referensi', 'id'], ['DETAIL', 'Detail', 'detail']] },
+    'errorlog.list': { title: 'Error Log', cols: [['TIMESTAMP', 'Waktu', 'date'], ['ERROR_ID', 'Kode Error', 'id'], ['USERNAME', 'Pengguna'], ['ACTION', 'Aksi'], ['MESSAGE', 'Pesan', 'b'], ['STACK', 'Stack', 'detail']] },
+    'synclog.list': { title: 'Sync Log', cols: [['TIMESTAMP', 'Waktu', 'date'], ['PROCESS', 'Proses', 'b'], ['STATUS', 'Status', 'badge'], ['DURATION_MS', 'Durasi (ms)'], ['TRIGGERED_BY', 'Oleh'], ['DETAIL', 'Detail', 'detail']] }
+  }[action];
+  var st = { page: 1, pageSize: 50, search: '', dateFrom: '', dateTo: '' };
+  box.innerHTML = '<div class="card"><div class="card-head"><div><h3>' + icon('shield') + ' ' + conf.title + '</h3><div class="sub">Catatan bersifat append-only dan tidak dapat diubah dari aplikasi.</div></div>' + (can('audit.export') ? '<button class="btn btn-outline btn-sm" data-x>' + icon('download') + 'Excel</button>' : '') + '</div>' +
+    '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" data-s placeholder="Cari..."></div><input type="date" class="input" data-f><input type="date" class="input" data-t></div><div class="table-wrap" data-tb></div><div class="pager" data-p></div></div>';
+  function load() {
+    api(action, st, { silent: true }).then(function (res) {
+      $('[data-tb]', box).innerHTML = res.rows.length ? '<table class="data static"><thead><tr>' + conf.cols.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + res.rows.map(function (r) {
+        return '<tr>' + conf.cols.map(function (c) {
+          var v = r[c[0]];
+          if (c[2] === 'date') return '<td style="white-space:nowrap">' + esc(A.fmtDate(v)) + '</td>';
+          if (c[2] === 'id') return '<td class="mono">' + esc(v) + '</td>';
+          if (c[2] === 'b') return '<td><b>' + esc(v) + '</b></td>';
+          if (c[2] === 'badge') return '<td>' + A.badge(v) + '</td>';
+          if (c[2] === 'detail') { var t = prettyDetail(v); return '<td class="small" style="max-width:380px;white-space:pre-wrap;word-break:break-word">' + esc(String(t).slice(0, 400)) + (String(t).length > 400 ? '…' : '') + '</td>'; }
+          return '<td>' + esc(v) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table>' : emptyState('Tidak ada catatan.', 'shield');
+      var pages = Math.max(1, Math.ceil(res.total / st.pageSize));
+      $('[data-p]', box).innerHTML = '<span>Halaman ' + st.page + ' dari ' + pages + ' &middot; ' + A.fmtNum(res.total) + ' catatan</span><div class="btns"><button class="btn btn-outline btn-sm" data-pv ' + (st.page <= 1 ? 'disabled' : '') + '>Sebelumnya</button><button class="btn btn-outline btn-sm" data-nx ' + (st.page >= pages ? 'disabled' : '') + '>Berikutnya</button></div>';
+      $('[data-pv]', box).addEventListener('click', function () { st.page--; load(); });
+      $('[data-nx]', box).addEventListener('click', function () { st.page++; load(); });
+    }).catch(function () {});
+  }
+  $('[data-s]', box).addEventListener('input', A.debounce(function () { st.search = this.value; st.page = 1; load(); }, 350));
+  $('[data-f]', box).addEventListener('change', function () { st.dateFrom = this.value; st.page = 1; load(); });
+  $('[data-t]', box).addEventListener('change', function () { st.dateTo = this.value; st.page = 1; load(); });
+  if ($('[data-x]', box)) $('[data-x]', box).addEventListener('click', function () {
+    api(action, { page: 1, pageSize: 500, search: st.search, dateFrom: st.dateFrom, dateTo: st.dateTo }).then(function (res) {
+      A.exportExcel({ title: conf.title, period: (st.dateFrom || 'awal') + ' s/d ' + (st.dateTo || 'sekarang'), scope: 'Sistem', generatedAt: new Date().toLocaleString('id-ID'), generatedBy: S.user.FULL_NAME, columns: conf.cols.map(function (c) { return { key: c[0], label: c[1], type: 'text' }; }), rows: res.rows });
+    });
+  });
+  load();
+}
+
+/* =====================================================================
+ * PROFIL & GANTI PASSWORD
+ * ===================================================================== */
+A.openProfile = function () {
+  var u = S.user;
+  A.modal({ title: 'Profil Saya', size: 'sm', body: '<div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><div class="avatar" style="width:54px;height:54px;font-size:18px">' + esc(A.initials(u.FULL_NAME || u.USERNAME)) + '</div><div><b style="font-size:16px">' + esc(u.FULL_NAME) + '</b><div><span class="role-badge">' + esc(u.ROLE) + '</span></div></div></div>' +
+    '<div class="detail-grid"><div><div class="d-label">Username</div><div class="d-value">' + esc(u.USERNAME) + '</div></div><div><div class="d-label">ID Pengguna</div><div class="d-value mono">' + esc(u.USER_ID) + '</div></div><div><div class="d-label">Email</div><div class="d-value">' + esc(u.EMAIL || '-') + '</div></div><div><div class="d-label">Login terakhir</div><div class="d-value">' + esc(A.fmtDate(u.LAST_LOGIN)) + '</div></div>' +
+    '<div class="full"><div class="d-label">Izin tambahan</div><div class="d-value">' + esc(u.EXTRA_PERMISSIONS || '-') + '</div></div></div>',
+    footer: [{ label: 'Ganti Password', icon: 'key', onClick: function (d) { d.close(); A.openChangePassword(); } }, { label: 'Tutup', cls: 'btn-primary' }] });
+};
+A.openChangePassword = function () {
+  var html = ['old|Password Saat Ini|current-password', 'new|Password Baru|new-password', 'confirm|Konfirmasi Password Baru|new-password'].map(function (x) {
+    var p = x.split('|');
+    return '<div class="field"><label for="cp-' + p[0] + '">' + p[1] + '</label><div class="pw-wrap"><input id="cp-' + p[0] + '" class="input" type="password" autocomplete="' + p[2] + '" maxlength="128"><button type="button" class="pw-toggle" data-pw-toggle="cp-' + p[0] + '" aria-label="Tampilkan password"></button></div></div>';
+  }).join('') + '<div class="help muted small">Minimal 8 karakter, mengandung huruf dan angka.</div>';
+  A.modal({ title: 'Ganti Password', size: 'sm', body: html, onOpen: function (d) { A.setupPwToggles(d.el); }, footer: [{ label: 'Batal' }, { label: 'Simpan', cls: 'btn-primary', onClick: function (d) {
+    api('auth.changePassword', { oldPassword: $('#cp-old').value, newPassword: $('#cp-new').value, confirmPassword: $('#cp-confirm').value }).then(function () { A.toast('Password berhasil diganti.', 'success'); d.close(); }).catch(function () {});
+  } }] });
+};
+
+A.openDetail = openDetail;
+})();
+</script>
