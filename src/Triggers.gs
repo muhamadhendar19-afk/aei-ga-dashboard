@@ -62,6 +62,10 @@ function dailyJob() {
     AuditLog.sync('DAILY_CHECK', 'FAILED', String(e.message || e), Date.now() - started, 'TRIGGER');
     AuditLog.error(null, 'dailyJob', e, {});
   }
+  try {
+    var src = DataSource.syncAllInternal(null, 'TRIGGER');
+    AuditLog.sync('SYNC_ALL_SOURCES', src.failed ? 'PARTIAL' : 'SUCCESS', 'Sumber data diproses ' + src.processed + '/' + src.total + ', gagal ' + src.failed, Date.now() - started, 'TRIGGER');
+  } catch (e4) { AuditLog.error(null, 'syncAllSources', e4, {}); }
   try { Triggers.backup('TRIGGER'); } catch (e2) { AuditLog.error(null, 'backup', e2, {}); }
   try { refreshDaftarLink(); } catch (e3) { AuditLog.error(null, 'refreshDaftarLink', e3, {}); }
 }

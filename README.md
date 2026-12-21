@@ -15,6 +15,17 @@ Sistem ini **berdiri sendiri** dan terpisah dari Dashboard Retail Operations AEI
 | Ekspor | SheetJS (Excel) & jsPDF + AutoTable (PDF dengan kop logo resmi) |
 | Deployment | Google Apps Script Web App |
 
+## Dokumentasi
+
+| Dokumen | Isi |
+|---|---|
+| README ini | Instalasi, deploy, konfigurasi, role, keamanan |
+| [docs/SUMBER_DATA.md](docs/SUMBER_DATA.md) | **Cara menambahkan spreadsheet baru** (link spreadsheet di master database) dan mengatasi gagal sinkron |
+| [docs/STRUKTUR_DATABASE.md](docs/STRUKTUR_DATABASE.md) | Seluruh sheet dan kolom master database (dibuat otomatis dari kode) |
+| [docs/PANDUAN_PENGGUNA.md](docs/PANDUAN_PENGGUNA.md) | Panduan penggunaan untuk COO, HR (HRGA), ADMIN, dan GA |
+| [docs/PENGEMBANGAN.md](docs/PENGEMBANGAN.md) | Arsitektur modular dan cara menambah modul, kolom, atau aksi |
+| [docs/PENGUJIAN.md](docs/PENGUJIAN.md) | Hasil pengujian, hal yang belum terverifikasi, dan fitur yang belum ada |
+
 ---
 
 ## 1. Struktur file
@@ -39,12 +50,13 @@ aei-ga-dashboard/
 │   ├── Approval.gs           alur persetujuan berbasis Approval Matrix
 │   ├── VendorManagement.gs   database & evaluasi vendor, riwayat transaksi/pekerjaan
 │   ├── ExpenseTracking.gs    biaya operasional + kontrol terhadap anggaran
+│   ├── DataSource.gs         link spreadsheet sumber, tes koneksi, sinkronisasi ke GA_SOURCE_DATA
 │   ├── Documents.gs          upload/unduh foto & dokumen (Drive) dengan cek hak akses
 │   ├── Notification.gs       notifikasi dashboard
 │   ├── Dashboard.gs          KPI & data grafik Dashboard Overview
 │   ├── Reporting.gs          laporan per modul/cabang/HO, bulanan/tahunan, monitoring
 │   ├── AuditLog.gs           AUDIT_LOG, ERROR_LOG, SYNC_LOG
-│   ├── Triggers.gs           tugas harian: maintenance terlambat, sinkron anggaran, backup
+│   ├── Triggers.gs           tugas harian: maintenance terlambat, sinkron anggaran & sumber data, backup
 │   ├── Index.html            kerangka halaman
 │   ├── Login.html            halaman login & ganti password wajib
 │   ├── Dashboard.html        sidebar + header + area konten
@@ -54,6 +66,8 @@ aei-ga-dashboard/
 │   └── Logo.html             logo resmi tersemat (dibuat dari assets/logo-ga.webp)
 ├── assets/logo-ga.webp       logo resmi General Affairs AEI (file asli)
 ├── tools/embed_logo.py       menyematkan ulang logo bila file logo diganti
+├── tools/gen_schema_doc.js   membuat ulang docs/STRUKTUR_DATABASE.md dari kode
+├── docs/                     dokumentasi (lihat tabel Dokumentasi)
 └── tests/                    simulator Apps Script + uji backend & UI (tidak di-deploy)
 ```
 
@@ -140,12 +154,35 @@ spreadsheet master yang sama (satu sumber data, agar penguncian & ID transaksi k
 2. Isi **Master Data**: Outlet/Lokasi (HO & cabang), Kategori Aset, Kategori Anggaran, Kategori Biaya; tinjau Approval Matrix.
 3. Buka **User & Account** → buat akun COO, HR, ADMIN, GA. Password sementara tampil sekali; pengguna wajib menggantinya saat login pertama.
 4. Untuk petugas **Finance** (tahap FINANCE pada anggaran), buat akun (mis. role ADMIN) lalu beri izin tambahan **`approval.finance`**.
+5. Daftarkan link spreadsheet lain di menu **Sumber Data** → **Tes Koneksi** → **Sinkronkan** (lihat [docs/SUMBER_DATA.md](docs/SUMBER_DATA.md)).
 
 Lupa password akun GA terakhir? Jalankan dari editor: `resetGaPasswordFromEditor('ga.admin')` lalu lihat Execution log.
 
 ---
 
-## 3. Role & hak akses
+## 3. Konfigurasi
+
+**Di kode (`src/Code.gs`, objek `CONFIG`)**: ubah lalu `clasp push` dan buat versi deploy baru.
+
+| Kunci | Default | Fungsi |
+|---|---|---|
+| `SPREADSHEET_ID` | ID "Master Database GA" | Master database |
+| `DATABASE_NAME` | `AEI_DATABASE_GENERAL_AFFAIRS` | Nama file yang dipasang `setupDatabase()` |
+| `SESSION_TIMEOUT_MINUTES` | 30 | Logout otomatis bila tidak ada aktivitas |
+| `SESSION_MAX_HOURS` | 12 | Batas maksimal satu sesi |
+| `MAX_FAILED_LOGIN` | 5 | Akun terkunci setelah N kali gagal |
+| `PASSWORD_MIN_LENGTH` | 8 | Panjang minimal password |
+| `PBKDF2_ITERATIONS` | 5000 | Kekuatan hash password (hash lama tetap valid bila diubah) |
+| `MAX_UPLOAD_MB` | 5 | Ukuran maksimal file unggahan |
+
+**Di aplikasi (GA → User & Account → Pengaturan & Backup)**, tersimpan di sheet `SYSTEM_SETTINGS`:
+`BUDGET_WARNING_PERCENT` (90), `ALLOW_OVER_BUDGET` (FALSE), `BACKUP_KEEP` (30), serta hak akses per role.
+`DRIVE_FOLDER_ID` dan `BACKUP_FOLDER_ID` diisi otomatis oleh `setupDatabase()`.
+
+**Spreadsheet sumber**: GA mendaftarkannya di menu **Sumber Data** (lihat [docs/SUMBER_DATA.md](docs/SUMBER_DATA.md)).
+Tidak ada link yang perlu ditulis di kode.
+
+## 4. Role & hak akses
 
 | Hak | COO | HR | ADMIN | GA |
 |---|:-:|:-:|:-:|:-:|
@@ -155,6 +192,8 @@ Lupa password akun GA terakhir? Jalankan dari editor: `resetGaPasswordFromEditor
 | Ekspor laporan | ✔ | ✔ | ✔ | ✔ |
 | Audit Log & System Log | ✔ | – | – | ✔ |
 | User & Account Management, matriks hak akses, backup | – | – | – | ✔ |
+| Sumber Data: lihat & ekspor data sinkron | ✔ | ✔ | ✔ | ✔ |
+| Sumber Data: tambah link, tes koneksi, sinkronkan | – | – | – * | ✔ |
 
 \* hanya bila diberi izin tambahan eksplisit (per pengguna) atau matriks role diubah GA.
 \** hanya bila GA tercantum sebagai tahap di Approval Matrix, dan **tidak pernah untuk pengajuannya sendiri**.
@@ -162,7 +201,7 @@ Lupa password akun GA terakhir? Jalankan dari editor: `resetGaPasswordFromEditor
 Semua hak diperiksa **di server** pada setiap permintaan (`Permissions.require`). Hak melihat tidak otomatis memberi hak mengubah.
 Matriks per role dapat diatur di **User & Account → Hak Akses per Role** (GA selalu mempertahankan User Management agar sistem tidak terkunci).
 
-## 4. Alur persetujuan (Approval Matrix)
+## 5. Alur persetujuan (Approval Matrix)
 
 - Aturan di `MASTER_APPROVAL_MATRIX` dipilih berdasarkan **modul + kategori + rentang nominal**; aturan aktif dengan prioritas terkecil yang cocok dipakai.
 - Tahap yang tersedia: `FINANCE`, `HR`, `COO`, `GA`, atau `NONE` (tanpa persetujuan). Contoh: anggaran < Rp 1 jt cukup `HR`, ≥ Rp 50 jt `FINANCE>HR>COO`.
@@ -172,7 +211,7 @@ Matriks per role dapat diatur di **User & Account → Hak Akses per Role** (GA s
 - Realisasi anggaran dihitung otomatis dari **Expense Tracking** yang mereferensikan anggaran. Biaya yang melebihi sisa anggaran ditolak
   (atur `ALLOW_OVER_BUDGET` di Pengaturan bila kebijakan berbeda). Notifikasi dikirim saat realisasi ≥ `BUDGET_WARNING_PERCENT` (default 90%) dan saat melebihi 100%.
 
-## 5. Keamanan
+## 6. Keamanan
 
 - Password di-hash **PBKDF2-HMAC-SHA256** (5.000 iterasi, salt acak per pengguna). Tidak ada password teks biasa di Sheets; hash tidak pernah dikirim ke browser.
 - Sesi berupa token acak 256-bit di CacheService; timeout 30 menit tanpa aktivitas (server & browser), maksimum 12 jam.
@@ -186,7 +225,7 @@ Matriks per role dapat diatur di **User & Account → Hak Akses per Role** (GA s
   Error tak terduga dicatat di ERROR_LOG dan pengguna menerima kode error untuk dilaporkan.
 - Backup otomatis harian ke folder `AEI_GA_BACKUP` (menyimpan 30 backup terakhir) + tombol **Backup Sekarang**; tercatat di SYNC_LOG.
 
-## 6. Pengujian lokal
+## 7. Pengujian lokal
 
 Folder `tests/` berisi simulator layanan Apps Script (Sheets, Drive, Cache, Lock, Utilities) sehingga backend dapat diuji tanpa Google.
 
@@ -203,12 +242,13 @@ node ui.test.js
 node ui-server.js
 ```
 
-- `backend.test.js`: 52 skenario end-to-end (login, wajib ganti password, kunci akun, RBAC, CRUD, validasi, file, mutasi aset,
-  maintenance, procurement, approval Finance→HR→COO, larangan self-approval, kontrol anggaran, laporan, arsip, audit, notifikasi, backup).
+- `backend.test.js`: 64 skenario end-to-end (login, wajib ganti password, kunci akun, RBAC, CRUD, validasi, file, mutasi aset,
+  maintenance, procurement, approval Finance→HR→COO, larangan self-approval, kontrol anggaran, laporan, arsip, audit, notifikasi, backup,
+  sumber data & sinkronisasi). Rincian dan hal yang belum terverifikasi: [docs/PENGUJIAN.md](docs/PENGUJIAN.md).
 - `ui.test.js`: uji UI di Chromium (Playwright) + screenshot ke `tests/screenshots/`.
 - `ui-server.js`: menjalankan aplikasi secara lokal di <http://localhost:8787> dengan database di memori (data hilang saat server dihentikan).
 
-## 7. Catatan operasional
+## 8. Catatan operasional
 
 - Kuota Apps Script (akun Gmail biasa: waktu eksekusi 6 menit/permintaan, kuota harian) cukup untuk skala GA; untuk penggunaan berat disarankan Google Workspace.
 - Library Chart.js, SheetJS, dan jsPDF dimuat dari CDN jsDelivr; perangkat pengguna memerlukan akses internet ke `cdn.jsdelivr.net`.

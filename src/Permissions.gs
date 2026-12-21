@@ -17,6 +17,7 @@ var Permissions = (function () {
     { key: 'vendor', label: 'Vendor Management' },
     { key: 'expense', label: 'Expense Tracking' },
     { key: 'master', label: 'Master Data' },
+    { key: 'source', label: 'Sumber Data Spreadsheet' },
     { key: 'report', label: 'Monitoring & Reporting' },
     { key: 'audit', label: 'Audit Log & System Log' },
     { key: 'users', label: 'User & Account Management' }

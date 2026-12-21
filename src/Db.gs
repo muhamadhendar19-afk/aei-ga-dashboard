@@ -174,6 +174,23 @@ var Db = (function () {
     return merged;
   }
 
+  /**
+   * Menulis ulang seluruh baris data sebuah sheet sekaligus (dipakai sinkronisasi sumber data).
+   * WAJIB dipanggil di dalam withLock. Header tidak diubah.
+   */
+  function replaceAll(name, list) {
+    if (_lockDepth < 1) throw new AppError('replaceAll harus dijalankan di dalam lock.', 'DB_LOCK');
+    var sh = sheet(name);
+    var headers = readAll(name).headers;
+    var lr = sh.getLastRow();
+    if (lr > 1) sh.getRange(2, 1, lr - 1, Math.max(sh.getLastColumn(), headers.length)).clearContent();
+    if (list.length) {
+      var values = list.map(function (o) { return headers.map(function (h) { return cellOut(o[h]); }); });
+      sh.getRange(2, 1, values.length, headers.length).setValues(values);
+    }
+    invalidate(name);
+  }
+
   /** Menambah baris log tanpa lock global (ID log berbasis waktu + acak, bukan sekuensial). */
   function appendLog(name, obj) {
     try {
@@ -187,6 +204,6 @@ var Db = (function () {
 
   return {
     ss: ss, sheet: sheet, readAll: readAll, rows: rows, findBy: findBy, invalidate: invalidate,
-    withLock: withLock, nextId: nextId, insert: insert, updateById: updateById, appendLog: appendLog
+    withLock: withLock, nextId: nextId, insert: insert, updateById: updateById, replaceAll: replaceAll, appendLog: appendLog
   };
 })();

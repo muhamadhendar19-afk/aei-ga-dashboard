@@ -382,6 +382,127 @@ test('notifikasi per pengguna & tandai dibaca', () => {
   const hr = ok(call(accounts['hr.aei'].token, 'notif.list', {}));
   assert(hr.items.some(i => i.TYPE === 'APPROVAL_WAITING'));
 });
+
+console.log('Sumber Data Spreadsheet (link di master database)');
+const { Spreadsheet } = require('./gas-mock');
+const SRC_ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd';
+const srcUrl = 'https://docs.google.com/spreadsheets/d/' + SRC_ID + '/edit#gid=0';
+function makeSource(rows) {
+  const f = new Spreadsheet('Data Aset Cabang (uji)');
+  const sh = f.getSheets()[0]; sh.name = 'Data Aset';
+  sh.data = rows.map(r => r.slice());
+  G._state.external[SRC_ID] = f;
+  return sh;
+}
+let sourceId;
+const srcData = (extra) => Object.assign({ SOURCE_NAME: 'Aset Cabang Bandung', SPREADSHEET_URL: srcUrl, SHEET_NAME: 'Data Aset', DATASET: 'Aset', HEADER_ROW: 1, KEY_COLUMN: 'Kode Aset', ACTIVE: 'Ya' }, extra || {});
+test('validasi link: bukan Google Sheets ditolak, master database ditolak', () => {
+  fail(call(gaToken, 'module.create', { module: 'DATA_SOURCE', data: srcData({ SPREADSHEET_URL: 'https://contoh.com/file.xlsx' }) }), 'VALIDATION');
+  fail(call(gaToken, 'module.create', { module: 'DATA_SOURCE', data: srcData({ SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/' + G.CONFIG.SPREADSHEET_ID + '/edit' }) }), 'VALIDATION');
+  fail(call(gaToken, 'module.create', { module: 'DATA_SOURCE', data: srcData({ SHEET_NAME: '' }) }), 'VALIDATION');
+});
+test('hak akses: HR/COO/ADMIN hanya melihat, tidak bisa menambah atau sinkron', () => {
+  fail(call(accounts['coo.aei'].token, 'module.create', { module: 'DATA_SOURCE', data: srcData() }), 'FORBIDDEN');
+  fail(call(accounts['admin.aei'].token, 'module.create', { module: 'DATA_SOURCE', data: srcData() }), 'FORBIDDEN');
+  ok(call(accounts['coo.aei'].token, 'source.summary'));
+  ok(call(accounts['hr.aei'].token, 'source.data', {}));
+});
+test('GA menambah sumber; ID spreadsheet diambil dari link; muncul di DAFTAR_LINK', () => {
+  makeSource([['Kode Aset', 'Nama Aset', 'Tanggal Beli', 'Harga'], ['AST-001', 'AC Daikin', new Date('2026-03-05T00:00:00+07:00'), 4500000], ['AST-002', 'Genset', '', 12000000]]);
+  const r = ok(call(gaToken, 'module.create', { module: 'DATA_SOURCE', data: srcData() }));
+  sourceId = r.SOURCE_ID;
+  assert(/^MST-SRC-\d{6}-0001$/.test(sourceId));
+  assert.strictEqual(r.SPREADSHEET_ID, SRC_ID);
+  assert.strictEqual(r.LAST_SYNC_STATUS, 'Belum disinkronkan');
+  const flat = JSON.stringify(G._state.ss.getSheetByName('DAFTAR_LINK').data);
+  assert(flat.includes('SUMBER DATA') && flat.includes(SRC_ID) && flat.includes('Aset Cabang Bandung'));
+  fail(call(gaToken, 'module.create', { module: 'DATA_SOURCE', data: srcData({ SOURCE_NAME: 'Duplikat' }) }), 'VALIDATION');
+});
+test('tes koneksi membaca header & contoh baris tanpa menyimpan data', () => {
+  const t = ok(call(gaToken, 'source.test', { id: sourceId }));
+  assert.strictEqual(JSON.stringify(t.headers), JSON.stringify(['Kode Aset', 'Nama Aset', 'Tanggal Beli', 'Harga']));
+  assert.strictEqual(t.validRows, 2);
+  assert.strictEqual(t.sample[0]['Tanggal Beli'], '2026-03-05');
+  assert.strictEqual(G.Db.rows('GA_SOURCE_DATA').length, 0);
+  fail(call(accounts['hr.aei'].token, 'source.test', { id: sourceId }), 'FORBIDDEN');
+});
+test('sinkronisasi menarik data, kunci = kolom ID sumber, dicatat di SYNC_LOG', () => {
+  const r = ok(call(gaToken, 'source.sync', { id: sourceId }));
+  assert.strictEqual(r.status, 'SUCCESS'); assert.strictEqual(r.added, 2);
+  const rows = G.Db.rows('GA_SOURCE_DATA');
+  assert.strictEqual(rows.length, 2);
+  assert.strictEqual(rows[0].RECORD_ID, sourceId + '-AST-001');
+  assert(ok(call(gaToken, 'synclog.list', {})).rows.some(l => l.PROCESS === 'SYNC_SOURCE' && l.STATUS === 'SUCCESS' && l.DETAIL.includes(sourceId)));
+  const d = ok(call(accounts['hr.aei'].token, 'source.data', { sourceId }));
+  assert.strictEqual(d.total, 2);
+  assert.strictEqual(JSON.stringify(d.columns), JSON.stringify(['Kode Aset', 'Nama Aset', 'Tanggal Beli', 'Harga']));
+  const ac = d.rows.find(x => x.key === 'AST-001');
+  assert.strictEqual(ac.data.Harga, 4500000);
+  assert.strictEqual(ac.data['Tanggal Beli'], '2026-03-05');
+});
+test('sinkron ulang: baris berubah diperbarui, baris hilang ditandai (tidak dihapus), tidak ada duplikat', () => {
+  const sh = G._state.external[SRC_ID].getSheets()[0];
+  sh.data = [['Kode Aset', 'Nama Aset', 'Tanggal Beli', 'Harga'], ['AST-002', 'Genset', '', 12500000], ['AST-003', 'Kursi', '', 750000]];
+  const r = ok(call(gaToken, 'source.sync', { id: sourceId }));
+  assert.strictEqual(r.added, 1); assert.strictEqual(r.changed, 1); assert.strictEqual(r.removed, 1);
+  const rows = G.Db.rows('GA_SOURCE_DATA');
+  assert.strictEqual(rows.length, 3);
+  assert(G.Util.bool(rows.find(x => x.SOURCE_KEY === 'AST-001').IS_DELETED_AT_SOURCE));
+  assert.strictEqual(ok(call(gaToken, 'source.data', { sourceId })).total, 2);
+  assert.strictEqual(ok(call(gaToken, 'source.data', { sourceId, includeDeleted: true })).total, 3);
+  assert.strictEqual(ok(call(gaToken, 'source.data', { search: 'kursi' })).total, 1);
+});
+test('kunci kosong & duplikat ditolak per baris (status PARTIAL), baris lain tetap masuk', () => {
+  const sh = G._state.external[SRC_ID].getSheets()[0];
+  sh.data = [['Kode Aset', 'Nama Aset', 'Tanggal Beli', 'Harga'], ['AST-002', 'Genset', '', 12500000], ['', 'Tanpa kode', '', 1], ['AST-002', 'Ganda', '', 2], ['AST-003', 'Kursi', '', 750000]];
+  const r = ok(call(gaToken, 'source.sync', { id: sourceId }));
+  assert.strictEqual(r.status, 'PARTIAL'); assert.strictEqual(r.rejected, 2);
+  const src = G.Db.findBy('MASTER_DATA_SOURCE', 'SOURCE_ID', sourceId);
+  assert(/Baris 3: kolom kunci/.test(src.LAST_SYNC_MESSAGE) && /duplikat/.test(src.LAST_SYNC_MESSAGE));
+});
+test('error sumber: sheet tidak ada, kolom kunci tidak ada, tanpa akses -> FAILED dengan pesan jelas', () => {
+  ok(call(gaToken, 'module.update', { module: 'DATA_SOURCE', id: sourceId, data: srcData({ SHEET_NAME: 'Tidak Ada' }) }));
+  let r = ok(call(gaToken, 'source.sync', { id: sourceId }));
+  assert.strictEqual(r.status, 'FAILED'); assert(/tidak ditemukan.*Data Aset/.test(r.message));
+  ok(call(gaToken, 'module.update', { module: 'DATA_SOURCE', id: sourceId, data: srcData({ KEY_COLUMN: 'Kode Salah' }) }));
+  r = ok(call(gaToken, 'source.sync', { id: sourceId }));
+  assert.strictEqual(r.status, 'FAILED'); assert(/Kolom kunci "Kode Salah" tidak ditemukan/.test(r.message));
+  ok(call(gaToken, 'module.update', { module: 'DATA_SOURCE', id: sourceId, data: srcData() }));
+  const saved = G._state.external[SRC_ID]; delete G._state.external[SRC_ID];
+  r = ok(call(gaToken, 'source.sync', { id: sourceId }));
+  assert.strictEqual(r.status, 'FAILED'); assert(/akses minimal Viewer/.test(r.message));
+  assert.strictEqual(G.Db.findBy('MASTER_DATA_SOURCE', 'SOURCE_ID', sourceId).LAST_SYNC_STATUS, 'FAILED');
+  assert.strictEqual(G.Db.rows('GA_SOURCE_DATA').filter(x => !G.Util.bool(x.IS_DELETED_AT_SOURCE)).length, 2, 'data lama tidak boleh hilang saat sinkron gagal');
+  G._state.external[SRC_ID] = saved;
+});
+test('header ganda ditolak; tanpa kolom kunci tetap bisa dengan peringatan', () => {
+  const sh = G._state.external[SRC_ID].getSheets()[0];
+  const keep = sh.data;
+  sh.data = [['Kode Aset', 'Kode Aset'], ['A', 'B']];
+  assert.strictEqual(ok(call(gaToken, 'source.sync', { id: sourceId })).status, 'FAILED');
+  sh.data = keep;
+  ok(call(gaToken, 'module.update', { module: 'DATA_SOURCE', id: sourceId, data: srcData({ KEY_COLUMN: '' }) }));
+  const t = ok(call(gaToken, 'source.test', { id: sourceId }));
+  assert(t.warnings.length === 1);
+  ok(call(gaToken, 'module.update', { module: 'DATA_SOURCE', id: sourceId, data: srcData() }));
+});
+test('sinkronisasi semua sumber + notifikasi GA bila gagal + ringkasan dashboard', () => {
+  const r = ok(call(gaToken, 'source.syncAll'));
+  assert.strictEqual(r.total, 1); assert.strictEqual(r.failed, 0);
+  ok(call(gaToken, 'module.create', { module: 'DATA_SOURCE', data: srcData({ SOURCE_NAME: 'Sumber Rusak', SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/1ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ/edit', SHEET_NAME: 'X' }) }));
+  const r2 = ok(call(gaToken, 'source.syncAll'));
+  assert.strictEqual(r2.failed, 1);
+  assert(ok(call(gaToken, 'notif.list', {})).items.some(i => i.TYPE === 'SYNC_FAILED'));
+  const s = ok(call(accounts['coo.aei'].token, 'source.summary'));
+  assert.strictEqual(s.total, 2); assert.strictEqual(s.failed, 1); assert.strictEqual(s.rows, 2);
+  fail(call(accounts['coo.aei'].token, 'source.syncAll'), 'FORBIDDEN');
+});
+test('job harian ikut menyinkronkan sumber data', () => {
+  const before = G.Db.rows('SYNC_LOG').filter(l => l.PROCESS === 'SYNC_ALL_SOURCES').length;
+  G.dailyJob();
+  G.Db.invalidate();
+  assert(G.Db.rows('SYNC_LOG').filter(l => l.PROCESS === 'SYNC_ALL_SOURCES').length > before);
+});
 test('backup database', () => {
   const r = ok(call(gaToken, 'system.backup'));
   assert(/AEI_DATABASE_GENERAL_AFFAIRS_BACKUP_/.test(r.name));

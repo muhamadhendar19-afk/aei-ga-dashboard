@@ -16,6 +16,7 @@ var ModuleEngine = (function () {
       BUDGET_CATEGORY: MasterData.budgetCategoryDef(),
       EXPENSE_CATEGORY: MasterData.expenseCategoryDef(),
       APPROVAL_MATRIX: MasterData.approvalMatrixDef(),
+      DATA_SOURCE: DataSource.def(),
       VENDOR: VendorManagement.def(),
       REQUEST: GaRequest.def(),
       ASSET: AssetManagement.def(),
@@ -389,6 +390,7 @@ var Lookups = (function () {
     function add(sheet, id, fn) { Db.rows(sheet).forEach(function (r) { map[r[id]] = fn(r); }); }
     add('MASTER_OUTLET', 'OUTLET_ID', function (r) { return (r.OUTLET_CODE ? r.OUTLET_CODE + ' - ' : '') + r.OUTLET_NAME; });
     add('MASTER_VENDOR', 'VENDOR_ID', function (r) { return r.VENDOR_NAME; });
+    add('MASTER_DATA_SOURCE', 'SOURCE_ID', function (r) { return r.SOURCE_NAME; });
     add('MASTER_ASSET_CATEGORY', 'CATEGORY_ID', function (r) { return r.CATEGORY_NAME; });
     add('MASTER_BUDGET_CATEGORY', 'CATEGORY_ID', function (r) { return r.CATEGORY_NAME; });
     add('MASTER_EXPENSE_CATEGORY', 'CATEGORY_ID', function (r) { return r.CATEGORY_NAME; });

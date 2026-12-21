@@ -8,6 +8,18 @@ const fs = require('fs');
 const assert = require('assert');
 process.env.PORT = 8799;
 const { G, TEMP } = require('./ui-server');
+const { Spreadsheet } = require('./gas-mock');
+// Spreadsheet sumber khusus pengujian (hanya ada di memori simulator)
+const SRC_ID = '1TestSumberDataCabangBandung0123456789ab';
+(function () {
+  const f = new Spreadsheet('Data Aset Cabang (uji)');
+  const sh = f.getSheets()[0]; sh.name = 'Data Aset';
+  sh.data = [['Kode Aset', 'Nama Aset', 'Lokasi', 'Tanggal Beli', 'Harga'],
+    ['BDG-001', 'AC Split 1 PK', 'Cabang Bandung', new Date('2026-02-10T00:00:00+07:00'), 4250000],
+    ['BDG-002', 'Brankas', 'Cabang Bandung', new Date('2026-04-01T00:00:00+07:00'), 18500000],
+    ['', 'Baris tanpa kode', 'Cabang Bandung', '', 100000]];
+  G._state.external[SRC_ID] = f;
+})();
 const URL = 'http://localhost:8799/';
 const SHOTS = path.join(__dirname, 'screenshots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -212,6 +224,47 @@ function call(token, action, payload) { G.Db.invalidate(); const r = G.api({ tok
     const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('[data-xls]')]);
     await dl2.saveAs(path.join(SHOTS, 'laporan.xlsx'));
     await shot(page, '13-laporan');
+
+    step = 'sumber data';
+    await page.click('[data-page=sources]');
+    await page.waitForSelector('[data-list] [data-add]');
+    await page.click('[data-list] [data-add]');
+    await page.fill('#f_SOURCE_NAME', 'Aset Cabang Bandung');
+    await page.fill('#f_SPREADSHEET_URL', 'https://docs.google.com/spreadsheets/d/' + SRC_ID + '/edit');
+    await page.fill('#f_SHEET_NAME', 'Data Aset');
+    await page.selectOption('#f_DATASET', 'Aset');
+    await page.fill('#f_KEY_COLUMN', 'Kode Aset');
+    await page.click('.modal-foot .btn-primary');
+    await toastText(page); await clearToasts(page);
+    await page.waitForSelector('[data-list] [data-table] tbody tr');
+    await page.click('[data-list] [data-table] tbody tr');
+    await page.waitForSelector('.modal-foot >> text=Tes Koneksi');
+    await page.click('.modal-foot >> text=Tes Koneksi');
+    await page.waitForSelector('.modal >> text=Contoh 5 baris pertama');
+    assert((await page.locator('.modal').last().innerText()).includes('1 akan ditolak'));
+    await shot(page, '18-sumber-tes-koneksi');
+    await page.locator('.modal').last().locator('.modal-foot .btn-primary').click();
+    await page.click('.modal-foot >> text=Sinkronkan Sekarang');
+    await page.waitForSelector('.modal >> text=Hasil Sinkronisasi');
+    const syncTxt = await page.locator('.modal').last().innerText();
+    assert(syncTxt.includes('PARTIAL') && syncTxt.includes('Baru 2'), syncTxt);
+    await shot(page, '19-sumber-hasil-sinkron');
+    await page.locator('.modal').last().locator('.modal-foot .btn-primary').click();
+    await page.waitForSelector('[data-sum] .badge');
+    await shot(page, '20-sumber-daftar');
+    await page.click('[data-tab=data]');
+    await page.waitForSelector('[data-body] [data-table] tbody tr');
+    assert.strictEqual(await page.locator('[data-body] [data-table] tbody tr').count(), 2);
+    assert((await page.locator('[data-body] [data-table]').innerText()).includes('Brankas'));
+    await shot(page, '21-sumber-data');
+    const [dl3] = await Promise.all([page.waitForEvent('download'), page.click('[data-body] [data-xls]')]);
+    await dl3.saveAs(path.join(SHOTS, 'sumber-data.xlsx'));
+    await page.click('[data-page=dashboard]');
+    await page.waitForSelector('[data-src-body] li');
+    await page.locator('#db-sources').scrollIntoViewIfNeeded();
+    await shot(page, '22-dashboard-sumber');
+    const daftar = JSON.stringify(G._state.ss.getSheetByName('DAFTAR_LINK').data);
+    assert(daftar.includes(SRC_ID), 'link sumber belum masuk DAFTAR_LINK');
 
     step = 'audit log';
     await page.click('[data-page=audit]');

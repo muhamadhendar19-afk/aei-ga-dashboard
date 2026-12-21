@@ -55,7 +55,7 @@ function fieldLabel(m, name) {
   var f = fieldDef(m, name);
   return f ? f.label : name.replace(/_/g, ' ');
 }
-function isBadgeField(name) { return /^(STATUS|PRIORITY|CONDITION|PAYMENT_STATUS|PARTNERSHIP_STATUS|ACTIVE)$/.test(name); }
+function isBadgeField(name) { return /^(STATUS|PRIORITY|CONDITION|PAYMENT_STATUS|PARTNERSHIP_STATUS|ACTIVE|LAST_SYNC_STATUS)$/.test(name); }
 function optionsFor(f) {
   if (f.options) return f.options.map(function (o) { return { id: o, label: f.name === 'PERIOD_MONTH' ? o + ' - ' + A.MONTHS_FULL[Number(o) - 1] : o }; });
   if (f.source) return (lookups()[f.source] || []).slice();
@@ -131,11 +131,23 @@ A.VIEWS.dashboard = function (el) {
     var html = '<div class="kpi-grid">' + tiles.map(function (t) {
       return '<div class="kpi ' + (t[4] || '') + '"><div class="k-icon">' + icon(t[0]) + '</div><div><div class="k-label">' + esc(t[1]) + '</div><div class="k-value">' + esc(t[2]) + '</div><div class="k-note">' + esc(t[3]) + '</div></div></div>';
     }).join('') + '</div>';
+    if (can('source.view')) html += '<div class="card" id="db-sources" style="margin-bottom:16px"><div class="card-head"><div><h3>' + icon('refresh') + ' Sumber Data Spreadsheet</h3><div class="sub">Status sinkronisasi link spreadsheet di master database</div></div><button class="btn btn-outline btn-sm" data-goto-sources>Kelola</button></div><div class="card-body" data-src-body><div class="spinner"></div></div></div>';
     html += '<div class="grid-2">' + chartCard('ch-budget', 'Penggunaan Anggaran Bulanan', 'Anggaran bulanan disetujui vs realisasi biaya, ' + d.year) + chartCard('ch-outlet', 'Biaya Operasional per Cabang', 'Total biaya tercatat, ' + d.year) + '</div>';
     html += '<div class="grid-3">' + chartCard('ch-request', 'Status Permintaan GA', null, 240) + chartCard('ch-mtn', 'Statistik Maintenance', 'Jumlah tiket per status', 240) + chartCard('ch-prc', 'Statistik Procurement', 'Jumlah pengadaan per status', 240) + '</div>';
     html += '<div class="grid-2"><div class="card"><div class="card-head"><h3>Menunggu Persetujuan Anda</h3></div><div class="card-body" id="db-approvals"></div></div>' +
       '<div class="card"><div class="card-head"><h3>Aktivitas Terbaru</h3></div><div class="card-body" id="db-activity"></div></div></div>';
     $('#db-body').innerHTML = html;
+    if (can('source.view')) {
+      $('[data-goto-sources]').addEventListener('click', function () { A.navigate('sources'); });
+      api('source.summary', {}, { silent: true, quiet: true }).then(function (s) {
+        var b = $('[data-src-body]');
+        if (!b) return;
+        if (!s.total) { b.innerHTML = emptyState('Belum ada spreadsheet sumber yang didaftarkan.', 'database'); return; }
+        b.innerHTML = '<div class="small" style="margin-bottom:8px">' + s.total + ' sumber &middot; ' + A.fmtNum(s.rows) + ' baris data' + (s.failed ? ' &middot; <span class="badge b-danger">' + s.failed + ' gagal</span>' : '') + '</div><ul class="list-clean">' + s.sources.map(function (x) {
+          return '<li><div><b>' + esc(x.name) + '</b> <span class="muted small">' + esc(x.dataset) + (x.outletId ? ' &middot; ' + esc(labelOf(x.outletId)) : '') + '</span><div class="small muted">' + A.fmtNum(x.rows) + ' baris &middot; sinkron terakhir ' + esc(x.lastSync ? A.fmtDate(x.lastSync) : 'belum pernah') + '</div></div>' + A.badge(x.active ? x.status : 'Tidak Aktif') + '</li>';
+        }).join('') + '</ul>';
+      }).catch(function () { var b = $('[data-src-body]'); if (b) b.innerHTML = emptyState('Status sumber data gagal dimuat.', 'alert'); });
+    }
 
     var mb = d.charts.monthlyBudget;
     makeChart($('#ch-budget'), { type: 'bar', data: { labels: A.MONTHS, datasets: [dataset('Anggaran disetujui', mb.map(function (x) { return x.approved; }), 0), dataset('Realisasi biaya', mb.map(function (x) { return x.realized; }), 1)] }, options: barOptions({ money: true, legend: true }) });
@@ -165,7 +177,7 @@ A.VIEWS.dashboard = function (el) {
 /* =====================================================================
  * MODUL GENERIK (list, filter, detail, form, status, approval)
  * ===================================================================== */
-var MODULE_ICONS = { REQUEST: 'inbox', ASSET: 'box', MAINTENANCE: 'tool', PROCUREMENT: 'cart', BUDGET: 'wallet', EXPENSE: 'receipt', VENDOR: 'truck', OUTLET: 'pin', ASSET_CATEGORY: 'database', BUDGET_CATEGORY: 'database', EXPENSE_CATEGORY: 'database', APPROVAL_MATRIX: 'approve' };
+var MODULE_ICONS = { REQUEST: 'inbox', ASSET: 'box', MAINTENANCE: 'tool', PROCUREMENT: 'cart', BUDGET: 'wallet', EXPENSE: 'receipt', VENDOR: 'truck', OUTLET: 'pin', ASSET_CATEGORY: 'database', BUDGET_CATEGORY: 'database', EXPENSE_CATEGORY: 'database', APPROVAL_MATRIX: 'approve', DATA_SOURCE: 'refresh' };
 var PAGE_TITLES = { REQUEST: 'Permintaan GA', ASSET: 'Asset Management', MAINTENANCE: 'Maintenance Management', PROCUREMENT: 'Procurement Management', BUDGET: 'Budget Management', EXPENSE: 'Expense Tracking', VENDOR: 'Vendor Management' };
 var listRefreshers = {};
 
@@ -318,6 +330,10 @@ function renderDetail(key, d, pending) {
     if (key === 'ASSET' && status !== 'Dihapuskan') footer.unshift({ label: 'Mutasi / Penghapusan', icon: 'repeat', onClick: function (dlg) { mutateModal(r, dlg); } });
     if (key === 'MAINTENANCE' && status === 'In Progress') footer.unshift({ label: 'Update Progress', icon: 'activity', cls: 'btn-primary', onClick: function (dlg) { progressModal(r, dlg); } });
     if (key === 'PROCUREMENT' && status === 'Ordered') footer.unshift({ label: 'Catat Penerimaan', icon: 'box', cls: 'btn-primary', onClick: function (dlg) { receiveModal(r, dlg); } });
+    if (key === 'DATA_SOURCE') {
+      footer.unshift({ label: 'Sinkronkan Sekarang', icon: 'refresh', cls: 'btn-primary', onClick: function (dlg) { runSourceSync(r, dlg); } });
+      footer.unshift({ label: 'Tes Koneksi', icon: 'activity', onClick: function () { testSource(r); } });
+    }
     if (key === 'VENDOR') footer.unshift({ label: 'Evaluasi Vendor', icon: 'star', onClick: function (dlg) { evaluateModal(r, dlg); } });
     if (editable) footer.unshift({ label: 'Edit', icon: 'edit', onClick: function (dlg) { dlg.close(); openForm(key, r, d.documents); } });
   }
@@ -371,6 +387,10 @@ function extraSections(key, x) {
     h += '<div class="section-title">' + icon('tool') + 'Riwayat Perawatan</div>' + miniTable([['TICKET_ID', 'Tiket', 'id'], ['REPORT_DATE', 'Tanggal', 'date'], ['DAMAGE_CATEGORY', 'Kategori'], ['ACTUAL_COST', 'Biaya Aktual', 'rp'], ['STATUS', 'Status', 'badge']], x.maintenance, mod('MAINTENANCE') ? 'MAINTENANCE' : null, 'TICKET_ID');
     h += '<div class="section-title">' + icon('archive') + 'Riwayat Penghapusan Aset</div>' + miniTable([['MUTATION_ID', 'ID', 'id'], ['MUTATION_DATE', 'Tanggal', 'date'], ['REASON', 'Alasan'], ['CREATED_BY_NAME', 'Oleh']], x.disposals);
   }
+  if (key === 'DATA_SOURCE') {
+    h += '<div class="section-title">' + icon('file') + 'Kolom Terbaca dari Sumber</div>' + (x.headers && x.headers.length ? '<div class="doc-list">' + x.headers.map(function (c) { return '<span class="doc-chip">' + esc(c) + '</span>'; }).join('') + '</div>' : '<div class="muted small">Belum pernah disinkronkan.</div>');
+    h += '<div class="section-title">' + icon('clock') + 'Riwayat Sinkronisasi (10 terakhir)</div>' + miniTable([['time', 'Waktu', 'date'], ['status', 'Status', 'badge'], ['detail', 'Keterangan'], ['duration', 'Durasi (ms)']], x.syncLogs);
+  }
   if (key === 'VENDOR') {
     h += '<div class="section-title">' + icon('star') + 'Evaluasi Vendor ' + (x.averageScore !== null ? '<span class="badge b-gold">Rata-rata ' + esc(x.averageScore) + ' / 5</span>' : '') + '</div>' +
       miniTable([['EVALUATION_DATE', 'Tanggal', 'date'], ['QUALITY_SCORE', 'Kualitas'], ['TIMELINESS_SCORE', 'Ketepatan'], ['PRICE_SCORE', 'Harga'], ['SERVICE_SCORE', 'Layanan'], ['TOTAL_SCORE', 'Skor'], ['NOTE', 'Catatan'], ['CREATED_BY_NAME', 'Oleh']], x.evaluations);
@@ -397,6 +417,7 @@ function openForm(key, rec, docs) {
       if (f.name === 'PERIOD_YEAR') v = new Date().getFullYear();
       if (f.name === 'CATEGORY' && key === 'APPROVAL_MATRIX') v = '*';
       if (f.name === 'ACTIVE') v = 'Ya';
+      if (f.name === 'HEADER_ROW') v = 1;
       if (f.name === 'STATUS' && f.options) v = f.options[0];
       if (f.name === 'PARTNERSHIP_STATUS') v = 'Aktif';
     }
@@ -468,6 +489,7 @@ function afterChange(key) {
   if (['OUTLET', 'ASSET_CATEGORY', 'BUDGET_CATEGORY', 'EXPENSE_CATEGORY', 'VENDOR', 'ASSET', 'BUDGET'].indexOf(key) > -1) refreshLookups();
   if (listRefreshers[key]) listRefreshers[key]();
   if (S.page === 'approvals' && listRefreshers.__approvals) listRefreshers.__approvals();
+  if (key === 'DATA_SOURCE' && listRefreshers.__sourceSummary) listRefreshers.__sourceSummary();
   A.refreshNotifications();
 }
 
@@ -603,6 +625,116 @@ function openExpenseReport() {
     }
     $('[data-run]', d2.el).addEventListener('click', run); run();
   } });
+}
+
+/* =====================================================================
+ * SUMBER DATA SPREADSHEET (link di master database -> sinkronisasi)
+ * ===================================================================== */
+function sourceSyncResultHtml(r) {
+  var tone = r.status === 'SUCCESS' ? 'success' : r.status === 'PARTIAL' ? 'warning' : 'error';
+  return '<div class="alert ' + tone + '">' + icon(r.status === 'FAILED' ? 'alert' : 'check') + '<div><b>' + esc(r.name || r.sourceId) + '</b>: ' + A.badge(r.status) + '<div class="small">' + esc(r.message) + '</div></div></div>';
+}
+function runSourceSync(r, dlg) {
+  api('source.sync', { id: r.SOURCE_ID }).then(function (res) {
+    if (dlg) dlg.close();
+    A.modal({ title: 'Hasil Sinkronisasi', size: 'sm', body: sourceSyncResultHtml(res), footer: [{ label: 'Tutup', cls: 'btn-primary' }] });
+    afterChange('DATA_SOURCE');
+  }).catch(function () {});
+}
+function testSource(r) {
+  api('source.test', { id: r.SOURCE_ID }).then(function (t) {
+    var cols = t.headers;
+    var body = '<div class="alert info">' + icon('check') + '<div>Spreadsheet terbaca. ' + t.totalRows + ' baris berisi, ' + t.validRows + ' siap disinkronkan' + (t.rejectedCount ? ', <b>' + t.rejectedCount + ' akan ditolak</b>' : '') + '. Belum ada data yang disimpan.</div></div>' +
+      t.warnings.map(function (w) { return '<div class="alert warning">' + icon('alert') + '<div>' + esc(w) + '</div></div>'; }).join('') +
+      (t.rejected.length ? '<div class="section-title">' + icon('alert') + 'Baris yang akan ditolak</div><ul class="small">' + t.rejected.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
+      '<div class="section-title">' + icon('file') + 'Contoh 5 baris pertama</div><div class="table-wrap"><table class="data static"><thead><tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      t.sample.map(function (row) { return '<tr>' + cols.map(function (c) { return '<td>' + esc(row[c]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="small muted" style="margin-top:8px">Sheet di file ini: ' + esc(t.sheetNames.join(', ')) + '</div>';
+    A.modal({ title: 'Tes Koneksi: ' + r.SOURCE_NAME, size: 'lg', body: body, footer: [{ label: 'Tutup', cls: 'btn-primary' }] });
+  }).catch(function () {});
+}
+
+A.VIEWS.sources = function (el) {
+  A.setTitle('Sumber Data Spreadsheet');
+  el.innerHTML = '<div class="card" style="margin-bottom:14px"><div class="tabs"><button class="tab active" data-tab="list">Daftar Sumber</button><button class="tab" data-tab="data">Data Tersinkron</button></div></div><div data-body></div>';
+  var tabsFn = { list: sourceListTab, data: sourceDataTab };
+  $all('.tab', el).forEach(function (b) { b.addEventListener('click', function () { $all('.tab', el).forEach(function (x) { x.classList.toggle('active', x === b); }); tabsFn[b.getAttribute('data-tab')]($('[data-body]', el)); }); });
+  sourceListTab($('[data-body]', el));
+};
+
+function sourceListTab(box) {
+  box.innerHTML = '<div class="alert info">' + icon('database') + '<div>Daftarkan link spreadsheet lain di sini. Dashboard <b>hanya membaca</b> spreadsheet sumber lalu menyalin datanya ke master database (sheet GA_SOURCE_DATA). ' +
+    'Sinkronisasi berjalan otomatis setiap hari pukul 05.00 WIB dan bisa dijalankan manual. Akun pemilik script wajib punya akses minimal <b>Viewer</b> ke setiap spreadsheet sumber.</div></div>' +
+    '<div class="card" style="margin-bottom:14px"><div class="card-head"><div><h3>' + icon('activity') + ' Status Sinkronisasi</h3><div class="sub" data-sum>Memuat...</div></div>' +
+    (can('source.update') ? '<button class="btn btn-gold btn-sm" data-sync-all>' + icon('refresh') + 'Sinkronkan Semua</button>' : '') + '</div></div><div data-list></div>';
+  function summary() {
+    api('source.summary', {}, { silent: true, quiet: true }).then(function (s) {
+      $('[data-sum]', box).innerHTML = s.total + ' sumber (' + s.active + ' aktif) &middot; ' + A.fmtNum(s.rows) + ' baris data &middot; ' +
+        (s.failed ? '<span class="badge b-danger">' + s.failed + ' gagal</span>' : '<span class="badge b-success">tidak ada yang gagal</span>') + (s.neverSynced ? ' &middot; ' + s.neverSynced + ' belum pernah disinkronkan' : '');
+    }).catch(function () {});
+  }
+  var btn = $('[data-sync-all]', box);
+  if (btn) btn.addEventListener('click', function () {
+    btn.disabled = true;
+    api('source.syncAll', {}).then(function (res) {
+      var body = res.total ? res.results.map(sourceSyncResultHtml).join('') : emptyState('Belum ada sumber data aktif.', 'database');
+      if (res.skipped.length) body += '<div class="alert warning">' + icon('clock') + '<div>Batas waktu eksekusi Google tercapai. ' + res.skipped.length + ' sumber belum diproses; jalankan lagi.</div></div>';
+      A.modal({ title: 'Hasil Sinkronisasi Semua Sumber', body: body, footer: [{ label: 'Tutup', cls: 'btn-primary' }] });
+      afterChange('DATA_SOURCE'); summary();
+    }).catch(function () {}).then(function () { btn.disabled = false; });
+  });
+  listRefreshers.__sourceSummary = summary;
+  summary();
+  moduleList($('[data-list]', box), 'DATA_SOURCE');
+}
+
+function sourceDataTab(box) {
+  var st = { sourceId: '', dataset: '', outletId: '', search: '', includeDeleted: false, page: 1, pageSize: 50 };
+  box.innerHTML = '<div class="card"><div class="card-head"><div><h3>' + icon('database') + ' Data Tersinkron</h3><div class="sub" data-count></div></div><div class="row-actions">' +
+    (can('source.export') ? '<button class="btn btn-outline btn-sm" data-xls>' + icon('download') + 'Excel</button><button class="btn btn-outline btn-sm" data-pdf>' + icon('file') + 'PDF</button>' : '') + '</div></div>' +
+    '<div class="toolbar"><div class="search">' + icon('search') + '<input class="input" data-search placeholder="Cari isi data..."></div>' +
+    '<select class="input" data-f="sourceId"><option value="">Semua sumber</option></select><select class="input" data-f="dataset"><option value="">Semua jenis data</option></select>' +
+    '<select class="input" data-f="outletId">' + outletOptions('') + '</select>' +
+    '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-deleted> Termasuk yang hilang dari sumber</label></div>' +
+    '<div class="table-wrap" data-table></div><div class="pager" data-pager></div></div>';
+  api('source.summary', {}, { silent: true, quiet: true }).then(function (s) {
+    $('[data-f="sourceId"]', box).innerHTML += s.sources.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('');
+    $('[data-f="dataset"]', box).innerHTML += s.datasets.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('');
+  }).catch(function () {});
+  var timer;
+  $('[data-search]', box).addEventListener('input', function () { clearTimeout(timer); var v = this.value; timer = setTimeout(function () { st.search = v; st.page = 1; load(); }, 300); });
+  $all('[data-f]', box).forEach(function (s) { s.addEventListener('change', function () { st[s.getAttribute('data-f')] = s.value; st.page = 1; load(); }); });
+  $('[data-deleted]', box).addEventListener('change', function () { st.includeDeleted = this.checked; st.page = 1; load(); });
+  function params(all) { var p = {}; for (var k in st) p[k] = st[k]; if (all) p.all = true; return p; }
+  function load() {
+    $('[data-table]', box).innerHTML = '<div class="skeleton"><div class="spinner"></div></div>';
+    api('source.data', params(false), { silent: true }).then(render).catch(function () { $('[data-table]', box).innerHTML = emptyState('Data gagal dimuat.', 'alert'); });
+  }
+  function render(res) {
+    $('[data-count]', box).textContent = A.fmtNum(res.total) + ' baris';
+    if (!res.rows.length) { $('[data-table]', box).innerHTML = emptyState('Belum ada data. Daftarkan sumber lalu jalankan sinkronisasi.', 'database'); $('[data-pager]', box).innerHTML = ''; return; }
+    var cols = res.columns;
+    $('[data-table]', box).innerHTML = '<table class="data static"><thead><tr><th>Kunci</th><th>Sumber</th><th>Jenis</th>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '<th>Diubah</th></tr></thead><tbody>' +
+      res.rows.map(function (r) {
+        return '<tr' + (r.deleted ? ' style="opacity:.55" title="Baris ini sudah tidak ada di spreadsheet sumber"' : '') + '><td class="mono">' + esc(r.key) + (r.deleted ? ' <span class="badge b-neutral">hilang</span>' : '') + '</td><td>' + esc(r.source) + '</td><td>' + esc(r.dataset) + '</td>' +
+          cols.map(function (c) { var v = r.data[c]; return '<td' + (typeof v === 'number' ? ' class="num"' : '') + '>' + esc(typeof v === 'number' ? A.fmtNum(v) : v) + '</td>'; }).join('') + '<td class="small">' + esc(A.fmtDate(r.lastChanged)) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    var pages = Math.max(1, Math.ceil(res.total / res.pageSize));
+    $('[data-pager]', box).innerHTML = '<span class="small muted">Halaman ' + res.page + ' dari ' + pages + '</span><div class="row-actions"><button class="btn btn-outline btn-sm" data-prev' + (res.page <= 1 ? ' disabled' : '') + '>Sebelumnya</button><button class="btn btn-outline btn-sm" data-next' + (res.page >= pages ? ' disabled' : '') + '>Berikutnya</button></div>';
+    $('[data-prev]', box).addEventListener('click', function () { st.page--; load(); });
+    $('[data-next]', box).addEventListener('click', function () { st.page++; load(); });
+  }
+  function exportAs(kind) {
+    api('source.data', params(true)).then(function (res) {
+      var columns = [{ key: '__key', label: 'Kunci' }, { key: '__source', label: 'Sumber' }, { key: '__dataset', label: 'Jenis Data' }].concat(res.columns.map(function (c) { return { key: c, label: c }; }));
+      var rows = res.rows.map(function (r) { var o = { __key: r.key, __source: r.source, __dataset: r.dataset }; res.columns.forEach(function (c) { o[c] = r.data[c]; }); return o; });
+      var report = { title: 'Data Sumber Spreadsheet', period: 'Sinkronisasi terakhir', scope: st.sourceId ? labelOf(st.sourceId) : 'Semua sumber', generatedAt: new Date().toLocaleString('id-ID'), generatedBy: S.user.FULL_NAME, columns: columns, rows: rows };
+      if (kind === 'pdf') A.exportPdf(report); else A.exportExcel(report);
+    }).catch(function () {});
+  }
+  var xb = $('[data-xls]', box); if (xb) xb.addEventListener('click', function () { exportAs('xls'); });
+  var pb = $('[data-pdf]', box); if (pb) pb.addEventListener('click', function () { exportAs('pdf'); });
+  load();
 }
 
 /* =====================================================================

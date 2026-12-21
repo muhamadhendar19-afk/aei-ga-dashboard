@@ -83,6 +83,11 @@ var API_ACTIONS = {
   'approval.pending':      { fn: function (c, p) { return Approval.pending(c, p); } },
   'approval.history':      { fn: function (c, p) { return Approval.history(c, p); } },
 
+  'source.test':           { fn: function (c, p) { return DataSource.testConnection(c, p); } },
+  'source.sync':           { fn: function (c, p) { return DataSource.sync(c, p); } },
+  'source.syncAll':        { fn: function (c, p) { return DataSource.syncAll(c, p); } },
+  'source.data':           { fn: function (c, p) { return DataSource.data(c, p); } },
+  'source.summary':        { fn: function (c, p) { return DataSource.summary(c, p); } },
   'dashboard.overview':    { fn: function (c, p) { return Dashboard.overview(c, p); } },
   'report.generate':       { fn: function (c, p) { return Reporting.generate(c, p); } },
   'report.monitoring':     { fn: function (c, p) { return Reporting.monitoring(c, p); } },

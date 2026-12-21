@@ -43,6 +43,7 @@ class Range {
     return this;
   }
   setValue(v) { this.sheet.set(this.r, this.c, sheetCoerce(v)); return this; }
+  clearContent() { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) { const rr = this.sheet.data[this.r - 1 + i]; if (rr && rr.length >= this.c + j) rr[this.c - 1 + j] = ''; } return this; }
   setFontWeight() { return this; } setBackground() { return this; } setFontColor() { return this; }
 }
 
@@ -94,7 +95,15 @@ function createGlobals(state) {
   const tz = 7 * 3600000;
   return {
     console,
-    SpreadsheetApp: { openById: () => state.ss, flush() {} },
+    SpreadsheetApp: {
+      // Master database = state.ss. Spreadsheet sumber didaftarkan uji lewat state.external[id].
+      openById: (id) => {
+        if (state.external && state.external[id]) return state.external[id];
+        if (!state.masterId || id === state.masterId) return state.ss;
+        throw new Error('Exception: You do not have permission to access the requested document.');
+      },
+      flush() {}
+    },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
     CacheService: { getScriptCache: () => ({ get: k => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v), remove: k => cache.delete(k) }) },
     Logger: { log: (m) => logs.push(String(m)) },
@@ -139,7 +148,9 @@ function loadBackend(srcDir) {
     vm.runInContext(fs.readFileSync(path.join(srcDir, f), 'utf8'), ctx, { filename: f });
   });
   ctx._state = state;
+  state.masterId = vm.runInContext('CONFIG.SPREADSHEET_ID', ctx);
+  state.external = {};
   return ctx;
 }
 
-module.exports = { loadBackend };
+module.exports = { loadBackend, Spreadsheet };

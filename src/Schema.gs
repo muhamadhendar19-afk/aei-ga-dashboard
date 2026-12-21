@@ -24,6 +24,8 @@ var STATIC_SHEETS = {
     'UPLOADED_AT', 'UPLOADED_BY', 'IS_ARCHIVED'],
   AUDIT_LOG: ['LOG_ID', 'TIMESTAMP', 'USER_ID', 'USERNAME', 'ROLE', 'ACTION', 'MODULE', 'REF_ID', 'DETAIL'],
   ERROR_LOG: ['ERROR_ID', 'TIMESTAMP', 'USER_ID', 'USERNAME', 'ACTION', 'MESSAGE', 'STACK', 'PAYLOAD'],
+  GA_SOURCE_DATA: ['RECORD_ID', 'SOURCE_ID', 'SOURCE_KEY', 'DATASET', 'OUTLET_ID', 'DATA_JSON', 'ROW_HASH',
+    'FIRST_SYNC_AT', 'LAST_SYNC_AT', 'LAST_CHANGED_AT', 'IS_DELETED_AT_SOURCE'],
   SYNC_LOG: ['SYNC_ID', 'TIMESTAMP', 'PROCESS', 'STATUS', 'DETAIL', 'DURATION_MS', 'TRIGGERED_BY'],
   NOTIFICATION_LOG: ['NOTIF_ID', 'CREATED_AT', 'TARGET_USER_ID', 'TARGET_ROLE', 'TYPE', 'TITLE', 'MESSAGE',
     'MODULE', 'REF_ID', 'READ_BY', 'DEDUPE_KEY'],
@@ -33,9 +35,9 @@ var STATIC_SHEETS = {
 /** Urutan sheet di file database. */
 var SHEET_ORDER = [
   'USERS', 'MASTER_OUTLET', 'MASTER_VENDOR', 'MASTER_ASSET_CATEGORY', 'MASTER_BUDGET_CATEGORY',
-  'MASTER_EXPENSE_CATEGORY', 'MASTER_APPROVAL_MATRIX',
+  'MASTER_EXPENSE_CATEGORY', 'MASTER_APPROVAL_MATRIX', 'MASTER_DATA_SOURCE',
   'GA_REQUEST', 'GA_ASSET', 'GA_ASSET_MUTATION', 'GA_MAINTENANCE', 'GA_PROCUREMENT', 'GA_BUDGET',
-  'GA_APPROVAL', 'GA_EXPENSE', 'GA_VENDOR', 'GA_DOCUMENTS',
+  'GA_APPROVAL', 'GA_EXPENSE', 'GA_VENDOR', 'GA_DOCUMENTS', 'GA_SOURCE_DATA',
   'AUDIT_LOG', 'ERROR_LOG', 'SYNC_LOG', 'NOTIFICATION_LOG', 'SYSTEM_SETTINGS'
 ];
 
@@ -195,6 +197,7 @@ var SHEET_INFO = {
   MASTER_BUDGET_CATEGORY: 'Master kategori anggaran',
   MASTER_EXPENSE_CATEGORY: 'Master kategori biaya',
   MASTER_APPROVAL_MATRIX: 'Aturan urutan persetujuan',
+  MASTER_DATA_SOURCE: 'Daftar link spreadsheet sumber data',
   GA_REQUEST: 'Permintaan GA',
   GA_ASSET: 'Data aset',
   GA_ASSET_MUTATION: 'Riwayat mutasi aset',
@@ -205,6 +208,7 @@ var SHEET_INFO = {
   GA_EXPENSE: 'Biaya operasional GA',
   GA_VENDOR: 'Evaluasi vendor',
   GA_DOCUMENTS: 'Daftar dokumen/lampiran di Google Drive',
+  GA_SOURCE_DATA: 'Data hasil sinkronisasi dari spreadsheet sumber',
   AUDIT_LOG: 'Log aktivitas pengguna',
   ERROR_LOG: 'Log error sistem',
   SYNC_LOG: 'Log sinkronisasi, backup, dan pekerjaan terjadwal',
@@ -245,6 +249,10 @@ function refreshDaftarLink() {
       if (latest) rows.push(['GOOGLE DRIVE', 'Backup terbaru', latest.getName(), linkFormula_('https://docs.google.com/spreadsheets/d/' + latest.getId() + '/edit', 'Buka backup')]);
     } catch (e) { /* folder tidak dapat dibaca: lewati */ }
   }
+
+  DataSource.linkRows().forEach(function (s) {
+    rows.push(['SUMBER DATA', s.name, s.info, linkFormula_(s.url, 'Buka spreadsheet sumber')]);
+  });
 
   SHEET_ORDER.forEach(function (name) {
     var sh = ss.getSheetByName(name);
