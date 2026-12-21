@@ -127,6 +127,13 @@ Jawab **Yes** bila ditanya menimpa manifest. Jangan memakai `clasp create`: peri
    Autentikasi & hak akses ditangani aplikasi sendiri di server, sehingga pengguna tidak perlu akun Google dan tidak pernah mengakses spreadsheet secara langsung.
 3. Salin URL Web App dan bagikan kepada pengguna.
 4. Setiap ada perubahan kode: **Deploy → Manage deployments → Edit → Version: New version**.
+5. Di editor, jalankan fungsi **`refreshDaftarLink`** sekali agar URL Web App masuk ke sheet `DAFTAR_LINK`.
+
+**Sheet `DAFTAR_LINK`** (tab pertama di spreadsheet) berisi link ke Web App, editor Apps Script,
+folder Drive dokumen & backup, backup terbaru, dan setiap sheet database beserta jumlah barisnya.
+Sheet ini dibuat ulang otomatis oleh `setupDatabase()`, job harian, atau `refreshDaftarLink()`;
+jangan mengisinya manual karena akan tertimpa. Seluruh data dashboard tetap tersimpan di
+spreadsheet master yang sama (satu sumber data, agar penguncian & ID transaksi konsisten).
 
 ### E. Login pertama
 1. Buka URL Web App → login `ga.admin` dengan password sementara → wajib ganti password.

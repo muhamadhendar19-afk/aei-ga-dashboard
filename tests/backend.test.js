@@ -35,6 +35,22 @@ test('setupDatabase aman dijalankan ulang (tidak menggandakan data)', () => {
   assert.strictEqual(G.Db.rows('USERS').length, 1);
   assert.strictEqual(G.Db.rows('MASTER_APPROVAL_MATRIX').length, 3);
 });
+test('DAFTAR_LINK berisi link Web App, folder Drive, dan setiap sheet database', () => {
+  const sh = G._state.ss.getSheetByName('DAFTAR_LINK');
+  assert(sh, 'sheet DAFTAR_LINK tidak ada');
+  assert.strictEqual(G._state.ss.getSheets()[0].getName(), 'DAFTAR_LINK');
+  const flat = JSON.stringify(sh.data);
+  assert(flat.includes('script.google.com/macros/s/TEST/exec'));
+  assert(flat.includes('drive.google.com/drive/folders/'));
+  G.SHEET_ORDER.forEach(n => assert(flat.includes('"' + n + '"'), 'link sheet hilang: ' + n));
+  const usersRow = sh.data.find(r => r[1] === 'USERS');
+  assert(String(usersRow[3]).includes('/edit#gid=' + G._state.ss.getSheetByName('USERS').getSheetId()));
+  assert(String(usersRow[2]).includes('1 baris'));
+  const before = sh.data.length;
+  G.refreshDaftarLink();
+  assert.strictEqual(sh.data.length, before, 'refresh tidak boleh menggandakan baris');
+  assert(G.Db.rows('USERS').length === 1, 'DAFTAR_LINK tidak boleh mengganggu tabel data');
+});
 test('password tersimpan sebagai hash PBKDF2 (sesuai standar), bukan teks biasa', () => {
   const u = G.Db.rows('USERS')[0];
   assert(!JSON.stringify(G._state.ss.getSheetByName('USERS').data).includes(tempPass));

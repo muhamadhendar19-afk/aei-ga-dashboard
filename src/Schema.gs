@@ -175,10 +175,93 @@ function setupDatabase() {
   Triggers.install();
   report.push('Trigger harian (pengecekan & backup) terpasang.');
 
+  refreshDaftarLink();
+  report.push('Sheet ' + LINK_SHEET + ' (daftar link database, folder, dan Web App) diperbarui.');
+
   AuditLog.sync('SETUP_DATABASE', 'SUCCESS', report.join(' | '), Date.now() - started, 'SETUP');
   report.forEach(function (l) { Logger.log(l); });
   Logger.log('Setup selesai. Deploy sebagai Web App: Deploy > New deployment > Web app.');
   return report;
+}
+
+/** Sheet navigasi berisi link. Bukan tabel data: isinya dibuat ulang setiap refresh. */
+var LINK_SHEET = 'DAFTAR_LINK';
+
+var SHEET_INFO = {
+  USERS: 'Akun pengguna (password tersimpan sebagai hash)',
+  MASTER_OUTLET: 'Master Head Office & cabang',
+  MASTER_VENDOR: 'Master vendor',
+  MASTER_ASSET_CATEGORY: 'Master kategori aset',
+  MASTER_BUDGET_CATEGORY: 'Master kategori anggaran',
+  MASTER_EXPENSE_CATEGORY: 'Master kategori biaya',
+  MASTER_APPROVAL_MATRIX: 'Aturan urutan persetujuan',
+  GA_REQUEST: 'Permintaan GA',
+  GA_ASSET: 'Data aset',
+  GA_ASSET_MUTATION: 'Riwayat mutasi aset',
+  GA_MAINTENANCE: 'Maintenance & perbaikan',
+  GA_PROCUREMENT: 'Pengadaan',
+  GA_BUDGET: 'Pengajuan & realisasi anggaran',
+  GA_APPROVAL: 'Riwayat persetujuan',
+  GA_EXPENSE: 'Biaya operasional GA',
+  GA_VENDOR: 'Evaluasi vendor',
+  GA_DOCUMENTS: 'Daftar dokumen/lampiran di Google Drive',
+  AUDIT_LOG: 'Log aktivitas pengguna',
+  ERROR_LOG: 'Log error sistem',
+  SYNC_LOG: 'Log sinkronisasi, backup, dan pekerjaan terjadwal',
+  NOTIFICATION_LOG: 'Notifikasi',
+  SYSTEM_SETTINGS: 'Pengaturan sistem'
+};
+
+function linkFormula_(url, label) {
+  return '=HYPERLINK("' + String(url).replace(/"/g, '""') + '","' + String(label).replace(/"/g, '""') + '")';
+}
+
+/**
+ * Membuat/memperbarui sheet DAFTAR_LINK: link ke setiap sheet database, folder Drive,
+ * file backup terbaru, editor Apps Script, dan URL Web App (setelah deploy).
+ * Aman dijalankan kapan saja dari editor; juga dijalankan oleh setupDatabase() dan job harian.
+ */
+function refreshDaftarLink() {
+  var ss = Db.ss();
+  var base = 'https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit#gid=';
+  var rows = [];
+  var webUrl = '';
+  try { webUrl = ScriptApp.getService().getUrl() || ''; } catch (e) { webUrl = ''; }
+  rows.push(['APLIKASI', 'Dashboard GA (Web App)', webUrl ? 'Link untuk pengguna dashboard' : 'Belum ada: deploy Web App lalu jalankan refreshDaftarLink()', webUrl ? linkFormula_(webUrl, 'Buka dashboard') : '-']);
+  var scriptId = '';
+  try { scriptId = ScriptApp.getScriptId(); } catch (e) { scriptId = ''; }
+  if (scriptId) rows.push(['APLIKASI', 'Editor Apps Script', 'Kode backend (khusus pemilik script)', linkFormula_('https://script.google.com/d/' + scriptId + '/edit', 'Buka editor')]);
+
+  [['DRIVE_FOLDER_ID', 'Folder dokumen GA', 'Lampiran, foto, nota, dan bukti dari dashboard'],
+   ['BACKUP_FOLDER_ID', 'Folder backup', 'Salinan harian database']].forEach(function (f) {
+    var id = Settings.get(f[0]);
+    rows.push(['GOOGLE DRIVE', f[1], f[2], id ? linkFormula_('https://drive.google.com/drive/folders/' + id, 'Buka folder') : '-']);
+  });
+  var backupId = Settings.get('BACKUP_FOLDER_ID');
+  if (backupId) {
+    try {
+      var latest = null, it = DriveApp.getFolderById(backupId).getFiles();
+      while (it.hasNext()) { var f = it.next(); if (!latest || f.getDateCreated() > latest.getDateCreated()) latest = f; }
+      if (latest) rows.push(['GOOGLE DRIVE', 'Backup terbaru', latest.getName(), linkFormula_('https://docs.google.com/spreadsheets/d/' + latest.getId() + '/edit', 'Buka backup')]);
+    } catch (e) { /* folder tidak dapat dibaca: lewati */ }
+  }
+
+  SHEET_ORDER.forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) return;
+    var count = Math.max(sh.getLastRow() - 1, 0);
+    rows.push(['DATABASE', name, (SHEET_INFO[name] || '') + ' – ' + count + ' baris', linkFormula_(base + sh.getSheetId(), 'Buka sheet')]);
+  });
+
+  var sheet = ss.getSheetByName(LINK_SHEET);
+  if (!sheet) sheet = ss.insertSheet(LINK_SHEET, 0);
+  sheet.clear();
+  var header = [['KATEGORI', 'NAMA', 'KETERANGAN', 'LINK']];
+  sheet.getRange(1, 1, 1, 4).setValues(header).setFontWeight('bold').setBackground('#00183F').setFontColor('#E3C66F');
+  sheet.getRange(2, 1, rows.length, 4).setValues(rows);
+  sheet.getRange(rows.length + 3, 1).setValue('Diperbarui: ' + Util.now() + ' WIB. Sheet ini dibuat otomatis; perubahan manual akan tertimpa.');
+  sheet.setFrozenRows(1);
+  return rows.length;
 }
 
 /**

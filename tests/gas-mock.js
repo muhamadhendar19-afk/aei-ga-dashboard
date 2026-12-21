@@ -55,6 +55,8 @@ class Sheet {
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
   appendRow(row) { const r = this.getLastRow() + 1; row.forEach((v, j) => this.set(r, j + 1, sheetCoerce(v))); }
   setFrozenRows() {}
+  getSheetId() { if (!this.id) this.id = Math.floor(Math.random() * 1e9); return this.id; }
+  clear() { this.data = []; return this; }
 }
 
 class Spreadsheet {
@@ -104,6 +106,8 @@ function createGlobals(state) {
     },
     ScriptApp: {
       getProjectTriggers: () => [], deleteTrigger() {},
+      getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }),
+      getScriptId: () => 'SCRIPTTEST',
       newTrigger: () => { const c = { timeBased: () => c, everyDays: () => c, atHour: () => c, inTimezone: () => c, create: () => ({}) }; return c; }
     },
     HtmlService: { createTemplateFromFile: () => ({ evaluate: () => ({}) }), createHtmlOutputFromFile: () => ({ getContent: () => '' }), XFrameOptionsMode: {} },

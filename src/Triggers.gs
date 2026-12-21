@@ -63,4 +63,5 @@ function dailyJob() {
     AuditLog.error(null, 'dailyJob', e, {});
   }
   try { Triggers.backup('TRIGGER'); } catch (e2) { AuditLog.error(null, 'backup', e2, {}); }
+  try { refreshDaftarLink(); } catch (e3) { AuditLog.error(null, 'refreshDaftarLink', e3, {}); }
 }
